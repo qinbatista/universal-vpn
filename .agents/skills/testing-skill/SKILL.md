@@ -1,8 +1,8 @@
 ---
 name: testing-skill
-description: Focused Docker-VPN rendering, isolation, lifecycle and native China client verification.
+description: Focused universal-vpn rendering, isolation, lifecycle and native China client verification.
 ---
-# Docker-VPN testing
+# universal-vpn testing
 
 Keep test output and temporary fixtures in the caller's task Cache. Never use production credentials in maintained fixtures.
 

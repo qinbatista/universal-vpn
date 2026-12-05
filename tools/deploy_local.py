@@ -22,7 +22,7 @@ def deploy(arguments):
         if not (tls / (settings['domain'] + '.' + extension)).is_file():
             raise ValueError('Matching TLS certificate files are required')
     private_write(root / '.env', 'DVPN_IMAGE=' + arguments.image + '\nDVPN_PRIVATE_DIR=' + str(private) + '\nDVPN_TLS_DIR=' + str(tls) + '\n')
-    compose = ['docker', 'compose', '--project-directory', str(root), '-p', 'dockervpn', '--env-file', str(root / '.env')]
+    compose = ['docker', 'compose', '--project-directory', str(root), '-p', 'universal-vpn', '--env-file', str(root / '.env')]
     run([*compose, 'config', '--quiet'])
     run([*compose, 'run', '--no-deps', '--rm', 'vpn', 'check'], timeout=60)
     previous = []
@@ -67,6 +67,6 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=pathlib.Path, default=ROOT)
     parser.add_argument('--private-dir', type=pathlib.Path, required=True)
     parser.add_argument('--tls-dir', type=pathlib.Path, required=True)
-    parser.add_argument('--image', default='dockervpn:local')
+    parser.add_argument('--image', default='universal-vpn:local')
     parser.add_argument('--previous-container', action='append', default=[])
     deploy(parser.parse_args())

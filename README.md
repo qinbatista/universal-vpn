@@ -1,4 +1,4 @@
-# Docker-VPN
+# universal-vpn
 
 Five independent VPN modes in one Linux Docker container. Xray serves VLESS REALITY / Vision; sing-box serves Hysteria2, Hysteria2 with Salamander, TUIC v5 and Trojan TLS.
 
@@ -42,7 +42,7 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-Only the `vpn` service is started. A core crash stops its peer and exits the container so Docker can restart the complete service. Health requires both cores and all five listeners. Health alone is not an authenticated end-to-end check.
+Compose starts the `vpn` service as the `universal-vpn` container. A core crash stops its peer and exits the container so Docker can restart the complete service. Health requires both cores and all five listeners. Health alone is not an authenticated end-to-end check.
 
 ## Existing-host migration
 

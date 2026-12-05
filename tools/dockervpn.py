@@ -38,7 +38,7 @@ def main():
     init = commands.add_parser('init')
     init.add_argument('--domain', required=True)
     init.add_argument('--private-dir', type=pathlib.Path, default=ROOT / 'private')
-    init.add_argument('--image', default='dockervpn:local')
+    init.add_argument('--image', default='universal-vpn:local')
     render = commands.add_parser('render')
     render.add_argument('--secrets', type=pathlib.Path, required=True)
     render.add_argument('--output', type=pathlib.Path, required=True, help='Private runtime owner, not a tracked source directory')

@@ -1,7 +1,9 @@
+name: universal-vpn
 services:
   vpn:
+    container_name: universal-vpn
     platform: linux/arm64
-    image: ${DVPN_IMAGE:-dockervpn:local}
+    image: ${DVPN_IMAGE:-universal-vpn:local}
     build: .
     restart: unless-stopped
     init: true

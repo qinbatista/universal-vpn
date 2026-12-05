@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "project": "Docker-VPN",
+  "project": "universal-vpn",
   "rules": {
     "repository": ".agents/skills/ai-index/repository.md",
     "structure": ".agents/skills/ai-index/structure.md",
