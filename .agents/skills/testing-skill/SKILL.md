@@ -4,6 +4,8 @@ description: Focused universal-vpn rendering, isolation, lifecycle and native Ch
 ---
 # universal-vpn testing
 
+For a regression, identify the first failing layer among rendering, native validation, container health and the affected client. Record the failing layer without including a private profile or import link.
+
 Keep test output and temporary fixtures in the caller's task Cache. Never use production credentials in maintained fixtures.
 
 | Purpose | Level | Relative owner / runner |
