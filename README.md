@@ -100,3 +100,7 @@ py -3 -B -m unittest discover -s .agents/skills/testing-skill/tests -v
 ```
 
 Then run the native core `check` command and actual affected client flow. Public tests use synthetic data. Never publish live reports, rendered configurations or import URLs as test fixtures. See [AGENTS.md](AGENTS.md) for source/private ownership and [THIRD_PARTY.md](THIRD_PARTY.md) for upstream components.
+
+## Optional account metering
+
+[Metering source and checks](.agents/skills/ai-index/meter.md) cover independent accounts on the five ports, monthly totals and a local SQLite destination journal. The default Compose service keeps its original entry point. Activation needs separate private storage and purpose-built core binaries. Tell users about collection and retention before enabling the journal.

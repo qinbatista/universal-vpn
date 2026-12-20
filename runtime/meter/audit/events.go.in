@@ -1,0 +1,116 @@
+// Compiled into the existing direct outbounds. Consume only authenticated routing metadata,
+// connection counts and byte lengths. There is no packet parsing or request capture.
+package PACKAGE
+
+import (
+    "encoding/json"
+    "net"
+    "net/netip"
+    "os"
+    "strconv"
+    "strings"
+    "sync"
+    "time"
+    EXTRA_IMPORTS
+)
+
+type accessKey struct {
+    User string
+    Proto string
+    Domain string
+    IP string
+    Port int
+    Minute int64
+}
+
+type trafficItem struct {
+    accessKey
+    First int64
+    Last int64
+    Opens int64
+    Up int64
+    Down int64
+}
+var journalEnabled = os.Getenv("DVPN_LOCAL_USAGE") == "1"
+var journalMu sync.Mutex
+var journalBatch = make(map[accessKey]*trafficItem)
+var journalLost int64
+
+func validDomain(value string) string {
+    value = strings.ToLower(strings.TrimSuffix(value,"."))
+    if len(value)>253 {return ""}
+    if _,err:=netip.ParseAddr(value); err==nil {return ""}
+    for _,r:=range value {
+        if !(r>='a' && r<='z' || r>='0' && r<='9' || r=='.' || r=='-' || r=='_') {return ""}
+    }
+    return value
+}
+func endpoint(user,proto,domain string, remote net.Addr) accessKey {
+    key:=accessKey{User:strings.TrimSuffix(user,"@vpn.local"),Proto:proto,Domain:validDomain(domain)}
+    if remote==nil { return key }
+    host,port,err:=net.SplitHostPort(remote.String())
+    if err!=nil { return key }
+    key.Port,_=strconv.Atoi(port)
+    if addr,err:=netip.ParseAddr(host);err==nil {key.IP=addr.Unmap().WithZone("").String()}
+    return key
+}
+func (key accessKey) log(open,up,down int64) {
+    if !journalEnabled || key.User=="" || key.Port<1 || key.Port>65535 || (key.Domain=="" && key.IP=="") {return}
+    sec:=time.Now().Unix()
+    key.Minute=sec/60
+    journalMu.Lock()
+    r:=journalBatch[key]
+    if r==nil {
+        if len(journalBatch)>=32768 {
+            journalLost++
+            journalMu.Unlock()
+            return
+        }
+        r=&trafficItem{accessKey:key,First:sec}
+        journalBatch[key]=r
+    }
+    r.Last=sec
+    r.Opens+=open
+    r.Up+=up
+    r.Down+=down
+    journalMu.Unlock()
+}
+
+func init(){
+    if !journalEnabled {return}
+    go func() {
+        // Only this goroutine writes to the supervisor pipe. Disk backpressure cannot
+        // hold a traffic lock or block packet processing.
+        sink:=json.NewEncoder(os.Stdout)
+        for range time.NewTicker(time.Second).C {
+            journalMu.Lock()
+            batch,lost:=journalBatch,journalLost
+            journalBatch=make(map[accessKey]*trafficItem)
+            journalLost=0
+            journalMu.Unlock()
+            for _,r:=range batch { _=sink.Encode(r) }
+            _=sink.Encode(map[string]int64{"LocalHeartbeat":time.Now().Unix(),"Lost":lost})
+        }
+    }()
+}
+
+type monitoredUDP struct {
+    net.PacketConn
+    user string
+    target accessKey
+}
+func (c *monitoredUDP) targetFor(addr net.Addr) accessKey {
+    key:=endpoint(c.user,"udp","",addr)
+    if key.IP==c.target.IP && key.Port==c.target.Port { key.Domain=c.target.Domain }
+    return key
+}
+func (c *monitoredUDP) WriteTo(b []byte,a net.Addr) (int,error) {
+    n,err:=c.PacketConn.WriteTo(b,a)
+    if n>0 { c.targetFor(a).log(0,int64(n),0) }
+    return n,err
+}
+func (c *monitoredUDP) ReadFrom(b []byte) (int,net.Addr,error) {
+    n,a,err:=c.PacketConn.ReadFrom(b)
+    if n>0 && a!=nil { c.targetFor(a).log(0,0,int64(n)) }
+    return n,a,err
+}

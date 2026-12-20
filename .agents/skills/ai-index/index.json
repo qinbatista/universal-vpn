@@ -63,6 +63,53 @@
       ]
     },
     {
+      "id": "meter",
+      "summary": "Optional per-port accounts, non-resetting usage counters and local destination queries",
+      "document": ".agents/skills/ai-index/meter.md",
+      "sources": [
+        "runtime/meter/accounts.py",
+        "runtime/meter/admin.py",
+        "runtime/meter/audit/build.sh",
+        "runtime/meter/audit/events.go.in",
+        "runtime/meter/audit/overlay.py",
+        "runtime/meter/build.sh",
+        "runtime/meter/destinations.py",
+        "runtime/meter/log_query.py",
+        "runtime/meter/readstats.go",
+        "runtime/meter/service.py",
+        "runtime/meter/traffic.py"
+      ],
+      "dependencies": [
+        {
+          "module": "runtime",
+          "reason": "Extends the existing five templates and private client link renderer."
+        }
+      ],
+      "code_targets": [
+        {
+          "id": "user-configs",
+          "file": "runtime/meter/accounts.py",
+          "symbol": "configs",
+          "anchor": "def configs(root,private,users):",
+          "summary": "Bind each authenticated identity to an account ID and a loopback counter."
+        },
+        {
+          "id": "sample-usage",
+          "file": "runtime/meter/traffic.py",
+          "symbol": "sample",
+          "anchor": "def sample(state,users,readings,epochs,at):",
+          "summary": "Use the last counter and core epoch to advance account totals."
+        },
+        {
+          "id": "local-journal",
+          "file": "runtime/meter/destinations.py",
+          "symbol": "Journal",
+          "anchor": "class Journal:",
+          "summary": "Bound the event queue, aggregate authorized destinations by minute and expire old details."
+        }
+      ]
+    },
+    {
       "id": "operations",
       "summary": "Portable preparation, explicit Linux cutover and client-encrypted private S3 backups",
       "document": ".agents/skills/ai-index/operations.md",
@@ -157,7 +204,9 @@
       "document": ".agents/skills/ai-index/verification.md",
       "sources": [
         ".agents/skills/testing-skill/SKILL.md",
-        ".agents/skills/testing-skill/tests/test_contracts.py"
+        ".agents/skills/testing-skill/tests/test_contracts.py",
+        "runtime/meter/test_log.py",
+        "runtime/meter/test_meter.py"
       ],
       "dependencies": [
         {
@@ -167,6 +216,10 @@
         {
           "module": "client",
           "reason": "Real client proof is separate from synthetic contract tests."
+        },
+        {
+          "module": "meter",
+          "reason": "Exercises synthetic credentials, counter resets, retention and local queries."
         }
       ],
       "code_targets": [

@@ -19,3 +19,9 @@ Keep test output and temporary fixtures in the caller's task Cache. Never use pr
 Read the relevant contract and update an existing purpose before adding a duplicate. Use generated test secrets only in task Cache, and read back actual runtime/client identity. Full image construction and China download measurements run when deployment or user scope requires them.
 
 For the lifecycle boundary, start one uniquely owned test container without published ports, wait for health, terminate its sing-box child identified by its own children.json, and verify Docker reports exit 1 with no running container. Remove only that test container. Never inject a fault into the production service for this check.
+
+## Optional metering
+
+From the repository root, set `VPN_TEMPLATE_DIR` to the absolute repository root and `TMPDIR` to an empty task Cache directory. Run `python3 -B -m unittest discover -s runtime/meter`. The synthetic tests cover per-port credentials, account links, rejected changes, counter restarts, query filters, private file permissions and calendar rollover. Set `DVPN_TEST_CACHE` to the task directory for the original contract suite.
+
+For deployed metering use the [meter health command](../ai-index/meter.md). A read-only report must exclude credential fields. Keep destination results private. A change to the core hooks requires isolated TCP and UDP transfers with two test accounts per port.
