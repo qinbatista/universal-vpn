@@ -247,21 +247,28 @@
           "file": "runtime/meter/usage_pdf.py",
           "symbol": "render",
           "anchor": "def render(sample, units, values):",
-          "summary": "Create an in-memory portrait PDF with a repeated overview, embedded Chinese glyphs and aligned rows."
+          "summary": "Fit the in-memory PDF to the exact height of the title, headings, totals and visible account rows."
         },
         {
           "id": "pdf-pagination",
           "file": "runtime/meter/usage_pdf.py",
           "symbol": "pages_for",
           "anchor": "def pages_for(accounts):",
-          "summary": "Pack up to ten short names on a phone page and keep wrapped names with their values."
+          "summary": "Fit up to 32 single-line accounts per phone page and keep wrapped names with their values."
+        },
+        {
+          "id": "pdf-values",
+          "file": "runtime/meter/usage_pdf.py",
+          "symbol": "draw_values",
+          "anchor": "def draw_values(page, y, values, units, *, overview=False):",
+          "summary": "Align the three byte totals, two peak rates and rightmost port with independent units."
         },
         {
           "id": "pdf-accounts",
           "file": "runtime/meter/usage_pdf.py",
           "symbol": "draw_accounts",
-          "anchor": "def draw_accounts(page, units, entries):",
-          "summary": "Show an empty-state prompt at zero accounts. Otherwise align names, peaks, byte shares and ports."
+          "anchor": "def draw_accounts(page, top, units, overview, entries):",
+          "summary": "Draw the totals row first, followed by compact account rows without stretching short pages."
         },
         {
           "id": "usage-overview",
@@ -460,6 +467,13 @@
           "symbol": "NodeContracts.test_portrait_scales_and_ranks_each_account_on_a_shared_port",
           "anchor": "def test_portrait_scales_and_ranks_each_account_on_a_shared_port(self):",
           "summary": "Verify same-port accounts keep their own MB and GB amounts, ordering and shares even with a zero total."
+        },
+        {
+          "id": "compact-pdf",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts.test_compact_pdf_fits_32_accounts_and_trims_short_pages",
+          "anchor": "def test_compact_pdf_fits_32_accounts_and_trims_short_pages(self):",
+          "summary": "Check page heights, text, row order, the 32-account boundary and intact wrapped names."
         },
         {
           "id": "explicit-registry",

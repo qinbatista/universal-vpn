@@ -3,6 +3,7 @@ import base64
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import plistlib
 import secrets
@@ -404,6 +405,39 @@ class NodeContracts(unittest.TestCase):
         self.assertEqual(len(api.display_table(result)[1][2]), 7)
         idle = self.request('usage?id=7001-default')[1]
         self.assertEqual(api.display_table(idle, portrait=True)[1][1][-1], 0)
+
+    @unittest.skipUnless(os.environ.get('DVPN_REPORT_PACKAGES'), 'optional PDF runtime and font')
+    def test_compact_pdf_fits_32_accounts_and_trims_short_pages(self):
+        from pypdf import PdfReader
+        import usage_pdf
+
+        def report(names):
+            accounts = [dict(name=name, port=7000, retained_up=10**6, retained_down=2*10**6,
+                             retained_total=3*10**6, peak_up_bytes_per_second=8*10**6,
+                             peak_down_bytes_per_second=9*10**6) for name in names]
+            result = dict(accounts=accounts, overview=api.usage_overview(accounts))
+            with patch.object(usage_pdf, 'PACKAGES', Path(os.environ['DVPN_REPORT_PACKAGES'])):
+                data = usage_pdf.render('2026-01-01', *api.display_table(result, portrait=True))
+            pages = PdfReader(BytesIO(data), strict=True).pages
+            self.assertTrue(all(page.mediabox.width == 390 for page in pages))
+            return [(page.mediabox.height, page.extract_text().splitlines()) for page in pages]
+
+        names = [f'U{i:02}' for i in range(1, 34)]
+        empty, = report([])
+        self.assertEqual(empty[0], 74)
+        self.assertIn('0 个账号', empty[1])
+        self.assertIn('总计', empty[1])
+        self.assertEqual([height for height, _ in report(names[:6])], [182])
+        first, last = report(names)
+        self.assertEqual((first[0], last[0]), (650, 92))
+        for _, cells in (first, last):
+            self.assertEqual(cells[3:11], ['姓名', '上传', '下载', '合计', '↑峰值', '↓峰值', '端口', '总计'])
+        self.assertEqual([s for _, cells in (first, last) for s in cells if s in names], names)
+        self.assertEqual(last[1][-12:], ['U33', '1', 'MB', '2', 'MB', '3', 'MB', '8', 'MB/s', '9', 'MB/s', '7000'])
+        before, after = report(names[:31] + ['林' * 48])
+        self.assertNotIn('林', ''.join(before[1]))
+        self.assertEqual(''.join(after[1]).count('林'), 48)
+        self.assertEqual(after[1][-1], '7000')
 
     def test_pdf_authentication_display_only_input_and_failed_renderer_recovery(self):
         with patch('node_api.subprocess.run') as worker:
