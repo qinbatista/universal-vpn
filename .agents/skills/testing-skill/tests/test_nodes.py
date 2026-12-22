@@ -58,7 +58,14 @@ class NodeContracts(unittest.TestCase):
         body = b''.join(api.application(env, receive))
         self.assertNotIn(self.key.encode(), body)
         self.assertNotIn(self.private['reality']['private_key'].encode(), body)
-        return response['status'], json.loads(body)
+        result = json.loads(body)
+        # Shortcuts can treat a present empty string as a value and take its exit branch.
+        if response['status'] < 400:
+            self.assertNotIn('error', result, 'A successful response must skip the Shortcut error dialog')
+        else:
+            self.assertIsInstance(result['error'], str)
+            self.assertTrue(result['error'].strip())
+        return response['status'], result
 
     def test_auth_and_validation_precede_writes(self):
         for endpoint in ('ports', 'usage', 'nodes'):

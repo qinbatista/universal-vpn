@@ -11,11 +11,11 @@ This option uses the native Linux manager in `runtime/native/main.cpp` with the 
 
 ## iPhone
 
-Run `python3 -B tools/node_shortcuts.py https://vpn.example.com --work TASK_CACHE --output PRIVATE_DIRECTORY` on a Mac with two existing directories. Apple receives key-free workflows during signing. Store the exact token with no newline in iCloud Drive under `Shortcuts/Universal VPN/api-key.txt`. Open each signed shortcut on the iPhone, add it and grant access to this file and the expected HTTPS host. Keep the key private. Each QR code or clipboard JSON grants use of that specific account.
+Run `python3 -B tools/node_shortcuts.py https://vpn.example.com --work TASK_CACHE --output PRIVATE_DIRECTORY` on a Mac with two existing directories. Apple receives key-free workflows during signing. Store the exact token with no newline in iCloud Drive under `Shortcuts/Universal VPN/api-key.txt`. Add the signed workflows once on a device with Shortcuts iCloud Sync enabled. On first use, grant access to this file and the expected HTTPS host. Keep the key private. The QR code and clipboard link each grant use of that specific account.
 
 ## JSON contract
 
-Send `Authorization: Bearer TOKEN` on every request. The paths below are relative to `/universal-vpn/v1/`. The API returns JSON with an empty `error` on success and an operator-safe message on failure.
+Send `Authorization: Bearer TOKEN` on every request. The paths below are relative to `/universal-vpn/v1/`. Successful JSON responses omit `error`. Failures include a nonempty operator-safe `error` message. Keep the key absent on success because the installed Shortcuts can treat empty text as a value, display a blank dialog and exit before the picker or result.
 
 - `GET ports` returns `choices` for the picker and structured `ports`.
 - `POST nodes` takes a JSON object such as `{"name":"Travel","port":7002}`. The port can also be an exact picker label. Names are normalized to NFC, 1–48 characters with no control characters or outer whitespace. The default display name is reserved. A new node returns 201 after both the revision and ID are active. A retry returns 200 with the same identity. The affected core reload can briefly reconnect existing clients on its ports. A busy writer returns 409. Retry uncertain results using the original pair.

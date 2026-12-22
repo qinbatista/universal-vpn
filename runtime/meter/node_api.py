@@ -190,7 +190,8 @@ def application(env, respond):
         status, body = 409, {'error': '正在开通其他节点，请稍后用原名称和端口重试。'}
     except Exception:
         status, body = 503, {'error': 'VPN 状态尚未确认，请稍后重试。重复提交相同名称和端口不会重复开通。'}
-    content = json.dumps({'error': '', **body}, ensure_ascii=False, separators=(',', ':')).encode()
+    # The installed Shortcuts test whether "error" has a value, including empty text.
+    content = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
     respond(f'{status} {HTTPStatus(status).phrase}', [('Content-Type', 'application/json; charset=utf-8'),
             ('Content-Length', str(len(content))), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff')])
     return [content]
