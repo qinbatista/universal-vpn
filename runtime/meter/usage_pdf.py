@@ -98,12 +98,16 @@ def peak(page, edge, baseline, value, unit, color):
 
 
 def draw_accounts(page, units, entries):
+    if not entries:
+        label(page, 18, 226, '暂无 VPN 节点', 17)
+        label(page, 18, 254, '在快捷指令里运行「新建 VPN 节点」即可添加。', 14, MUTED)
+        return 291
     label(page, 18, 206, '姓名', 14, MUTED)
     for x, title, color in zip(EDGES, ('↑ 上传', '↓ 下载', '合计', '端口'), (UP, DOWN, WHITE, MUTED)):
         label(page, x, 206, title, 14, color, right=True)
     y = TOP
     box(page, 14, y - 1, 362, 1, RULE)
-    extra = min(27, (BOTTOM - TOP - sum(row[3] for row in entries)) / max(1, len(entries)))
+    extra = min(27, (BOTTOM - TOP - sum(row[3] for row in entries)) / len(entries))
     for i, (lines, wide, values, height) in enumerate(entries):
         height += extra
         if i % 2 == 0:
@@ -142,7 +146,7 @@ def render(sample, units, values):
         draw_overview(doc, at, units, values[0], len(values) - 1)
         bottom = draw_accounts(doc, units, entries)
         box(doc, 15, bottom, 360, 0.7, RULE)
-        label(doc, 18, bottom + 22, '按合计降序   ·   洛杉矶时间', 12, MUTED)
+        label(doc, 18, bottom + 22, '按合计降序   ·   洛杉矶时间' if entries else '洛杉矶时间', 12, MUTED)
         label(doc, 372, bottom + 22, f'{index} / {len(pages)}', 12, MUTED, 'Helvetica', right=True)
         doc.showPage()
     doc.save()

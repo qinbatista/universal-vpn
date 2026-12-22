@@ -42,6 +42,21 @@ class LogCases(unittest.TestCase):
         self.assertEqual(q(limit=1,offset=1)['records'][0]['name'],'甲')
         self.assertFalse(self.path.stat().st_mode&0o077)
 
+    def test_retirement_filters_choices_records_and_totals(self):
+        for user in self.users:
+            self.add(User=user['id'])
+        self.j.write(self.users,self.state,self.time)
+        retired=self.path.with_suffix('.retired.json')
+        retired.write_text(json.dumps([self.users[0]['id']]))
+        retired.chmod(0o600)
+        for mode in ('top','latest','sites'):
+            result=query({'mode':mode},self.path,self.time)
+            self.assertEqual([u['id'] for u in result['accounts']],[self.users[1]['id']])
+            self.assertEqual(result['total']['up'],20)
+            self.assertEqual([r['account'] for r in result['records']],[self.users[1]['id']])
+        self.assertEqual(query({'id':self.users[0]['id']},self.path,self.time)['records'],[])
+        self.assertEqual(self.j.db.execute('SELECT count(*) FROM destinations').fetchone()[0],2)
+
     def test_no_password_url_or_unknown_ids(self):
         self.add(Domain='https://example.test/private?password=secret')
         self.add(User='unknown')

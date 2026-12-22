@@ -366,6 +366,27 @@ class NodeContracts(unittest.TestCase):
         named = [list(row) for row in api.display_table(report)[1] if row[0] == '旅行']
         self.assertEqual(named, [['旅行', '0', '<1', '0', '0', '0', '7000']])
 
+    def test_reset_revokes_logins_and_same_name_gets_fresh_credentials(self):
+        payload=dict(port=7000,name='旅行')
+        with patch('admin.time.sleep', self.activate):
+            first=self.request('nodes',payload)[1]['node']
+            self.state['months']={'2026-02':{first['id']:[12,34],'7000-default':[56,78]}}
+            save(api.USAGE,self.state)
+            save(api.PEOPLE,{'schema':2,'accounts':[],'rev':'reset'})
+            self.activate()
+            result=self.request('usage')[1]
+            self.assertEqual(result['accounts'],[])
+            self.assertEqual(result['overview']['retained_total'],0)
+            for uid in (first['id'],'7000-default'):
+                self.assertEqual(self.request('usage?id='+uid)[0],400)
+            fresh=self.request('nodes',payload)[1]['node']
+            self.assertNotEqual(first['id'],fresh['id'])
+            self.assertNotEqual(first['uri'],fresh['uri'])
+            current=self.request('usage')[1]
+            self.assertEqual([x['id'] for x in current['accounts']],[fresh['id']])
+            self.assertEqual(current['overview']['retained_total'],0)
+            self.assertEqual(read(api.PEOPLE)['schema'],2)
+
     def test_portrait_scales_and_ranks_each_account_on_a_shared_port(self):
         with patch('admin.time.sleep', self.activate):
             user = self.request('nodes', dict(name='小林', port=7000))[1]['node']

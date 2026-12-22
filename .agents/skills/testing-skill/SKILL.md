@@ -25,6 +25,8 @@ For the lifecycle boundary, start one uniquely owned test container without publ
 
 From the repository root, set `VPN_TEMPLATE_DIR` to the absolute repository root and `TMPDIR` to an empty task Cache directory. Run `python3 -B -m unittest discover -s runtime/meter`. The synthetic tests cover per-port credentials, account links, rejected changes, counter restarts, query filters, private file permissions and calendar rollover. Set `DVPN_TEST_CACHE` to the task directory for the original contract suite.
 
+For an explicit-account reset, test schema 1 compatibility, a persistent empty schema 2 registry, fresh credentials on name reuse, and retired IDs excluded from all local log views without erasing history. In a network-disabled instance check zero-account startup, the empty PDF, activation on all five ports and independent identities on a shared port. On the live system check the requested final state without adding test users.
+
 For deployed metering use the [meter health command](../../../skills/ai-index/meter.md). A read-only report must exclude credential fields. Keep destination results private. A change to the core hooks requires isolated TCP and UDP transfers with two test accounts per port.
 
 ## Node API integration

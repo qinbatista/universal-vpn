@@ -64,6 +64,25 @@ class Tests(unittest.TestCase):
         self.assertEqual(s['route'],before['sing-box.json']['route'])
         self.assertEqual(s['dns'],before['sing-box.json']['dns'])
 
+    def test_explicit_registry_stays_empty_until_provisioned(self):
+        registry={'schema':2,'accounts':[],'rev':'reset'}
+        self.assertEqual(a.rows(self.sec,registry),[])
+        for port in [None,*a.PORTS]:
+            candidate=copy.deepcopy(registry)
+            if port is not None:
+                a.add(candidate,port,'甲')
+            users=a.rows(self.sec,candidate)
+            cfg=a.configs(ROOT,self.sec,users)
+            for core in cfg.values():
+                for inbound in core['inbounds']:
+                    active=inbound.get('port',inbound.get('listen_port'))==port
+                    auth=inbound['settings']['clients'] if 'settings' in inbound else inbound['users']
+                    self.assertEqual(len(auth),int(active))
+                    self.assertEqual(inbound['listen'],'0.0.0.0' if active else '127.0.0.1')
+            self.assertFalse(any(u['id'].endswith('-default') for u in users))
+        with self.assertRaises(ValueError):
+            a.rows(self.sec,{**registry,'schema':3})
+
     def test_links_and_identity(self):
         baseline={item['port']:item['uri'].split('#')[0] for item in a.client_links(self.sec)}
         for user in self.users:

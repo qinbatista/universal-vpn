@@ -77,16 +77,18 @@ def add(registry, port, name):
 
 
 def rows(private, registry):
-    if registry['schema']!=1 or not isinstance(registry['accounts'],list):
+    # Older managers reject schema 2 instead of silently restoring retired logins.
+    if type(registry['schema']) is not int or registry['schema'] not in (1, 2) or not isinstance(registry['accounts'],list):
         raise ValueError('unrecognized registry')
     reality=private['reality']
     if len(reality['clients'])!=1 or reality['clients'][0]['id']!=reality['uuid']:
         raise ValueError('unexpected original identities')
     users=[]
-    for port,section in SECTIONS.items():
-        base={'port':port,'name':'默认','id':str(port)+'-default'}
-        base.update({k:v for k,v in private[section].items() if k in ('uuid','password')})
-        users.append(base)
+    if registry['schema']==1:
+        for port,section in SECTIONS.items():
+            base={'port':port,'name':'默认','id':str(port)+'-default'}
+            base.update({k:v for k,v in private[section].items() if k in ('uuid','password')})
+            users.append(base)
     seen=set()
     for user in registry['accounts']:
         port=user['port']
@@ -124,12 +126,18 @@ def configs(root,private,users):
     # Never log destinations, IPs, rejected payloads or client tokens to Docker.
     xray['log']={'loglevel':'none','access':'none','error':'none'}
     client=private['reality']['clients'][0]
-    xray['inbounds'][0]['settings']['clients']=[{**client,'id':u['uuid'],'email':identity(u)} for u in users if u['port']==443]
+    reality=xray['inbounds'][0]
+    reality['settings']['clients']=[{**client,'id':u['uuid'],'email':identity(u)} for u in users if u['port']==443]
+    # Keep the supervisor's listener checks without publishing an empty inbound.
+    if not reality['settings']['clients']:
+        reality['listen']='127.0.0.1'
     sing['log']={'disabled':True}
     for inbound in sing['inbounds']:
         port=inbound['listen_port']
         inbound['users']=[{'name':identity(u),'password':u['password'],
                           **({'uuid':u['uuid']} if port==7002 else {})} for u in users if u['port']==port]
+        if not inbound['users']:
+            inbound['listen']='127.0.0.1'
     sing['experimental']={'v2ray_api':{'listen':ADDRESS['sing-box'],'stats':{
         'enabled':True,'users':[identity(u) for u in users if u['port']!=443],
         'inbounds':[i['tag'] for i in sing['inbounds']]}}}

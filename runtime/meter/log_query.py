@@ -9,6 +9,19 @@ import time
 from destinations import DB,ZONE,SCHEMA,month_start
 
 
+def retired_ids(path):
+    """Read the reset's identifier list without access to any account credentials."""
+    retired=path.with_suffix('.retired.json')
+    if not retired.exists() and not retired.is_symlink():
+        return []
+    if retired.is_symlink() or not retired.is_file() or retired.stat().st_mode&0o077:
+        raise ValueError('unsafe retirement list')
+    ids=json.loads(retired.read_text(encoding='utf-8'))
+    if not isinstance(ids,list) or not all(isinstance(item,str) for item in ids):
+        raise ValueError('invalid retirement list')
+    return ids
+
+
 def query(req,path=DB,at=None):
     at=int(time.time()) if at is None else at
     local=dt.datetime.fromtimestamp(at,ZONE)
@@ -63,9 +76,15 @@ def query(req,path=DB,at=None):
             raise ValueError('schema mismatch')
         status=dict(db.execute('SELECT started,checked,lost FROM status WHERE id=1').fetchone())
         month=local.strftime('%Y-%m')
-        accounts=[dict(r) for r in db.execute('SELECT account AS id,name,port,up,down FROM monthly WHERE month=? ORDER BY port,name,account',(month,))]
-        frm=' FROM destinations d JOIN monthly m ON m.account=d.account AND m.month=? WHERE '+' AND '.join(cond)
-        params=[month]+args
+        retired=retired_ids(path)
+        monthly='SELECT account,name,port,up,down FROM monthly WHERE month=?'
+        params=[month]
+        if retired:
+            monthly+=' AND account NOT IN (SELECT value FROM json_each(?))'
+            params.append(json.dumps(retired))
+        accounts=[dict(r) for r in db.execute('SELECT account AS id,name,port,up,down FROM ('+monthly+') ORDER BY port,name,account',params)]
+        frm=' FROM destinations d JOIN ('+monthly+') m ON m.account=d.account WHERE '+' AND '.join(cond)
+        params+=args
         total=dict(db.execute('SELECT ifnull(sum(d.up),0) AS up,ifnull(sum(d.down),0) AS down,ifnull(sum(d.opens),0) AS opens'+frm,params).fetchone())
         cols='SELECT d.account AS account,m.name AS name,d.port AS port,d.proto AS proto,d.domain AS domain,d.ip AS ip,d.remote_port AS remote,'
         if mode=='sites':

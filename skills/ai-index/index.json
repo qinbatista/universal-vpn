@@ -87,11 +87,18 @@
       ],
       "code_targets": [
         {
+          "id": "active-accounts",
+          "file": "runtime/meter/accounts.py",
+          "symbol": "rows",
+          "anchor": "def rows(private, registry):",
+          "summary": "Schema 1 includes template logins. Schema 2 uses only explicit accounts, including an empty list."
+        },
+        {
           "id": "user-configs",
           "file": "runtime/meter/accounts.py",
           "symbol": "configs",
           "anchor": "def configs(root,private,users):",
-          "summary": "Bind each authenticated identity to an account ID and a loopback counter."
+          "summary": "Build credential lists and isolate unassigned ports on container loopback."
         },
         {
           "id": "sample-usage",
@@ -113,6 +120,20 @@
           "symbol": "manage",
           "anchor": "def manage(req, people, secret, status, *, nonblocking=False):",
           "summary": "Serialize registry writes and wait for the live revision and ID before releasing credentials."
+        },
+        {
+          "id": "retired-ids",
+          "file": "runtime/meter/log_query.py",
+          "symbol": "retired_ids",
+          "anchor": "def retired_ids(path):",
+          "summary": "Read only a private retirement list, without reading account credentials."
+        },
+        {
+          "id": "log-visibility",
+          "file": "runtime/meter/log_query.py",
+          "symbol": "query",
+          "anchor": "def query(req,path=DB,at=None):",
+          "summary": "Exclude retired identities consistently from log choices, records and totals."
         }
       ]
     },
@@ -240,7 +261,7 @@
           "file": "runtime/meter/usage_pdf.py",
           "symbol": "draw_accounts",
           "anchor": "def draw_accounts(page, units, entries):",
-          "summary": "Align name and port, stack each peak under its traffic direction and draw the share of filtered bytes."
+          "summary": "Show an empty-state prompt at zero accounts. Otherwise align names, peaks, byte shares and ports."
         },
         {
           "id": "usage-overview",
@@ -439,6 +460,27 @@
           "symbol": "NodeContracts.test_portrait_scales_and_ranks_each_account_on_a_shared_port",
           "anchor": "def test_portrait_scales_and_ranks_each_account_on_a_shared_port(self):",
           "summary": "Verify same-port accounts keep their own MB and GB amounts, ordering and shares even with a zero total."
+        },
+        {
+          "id": "explicit-registry",
+          "file": "runtime/meter/test_meter.py",
+          "symbol": "Tests.test_explicit_registry_stays_empty_until_provisioned",
+          "anchor": "def test_explicit_registry_stays_empty_until_provisioned(self):",
+          "summary": "Verify an empty registry binds locally and provisioning restores its chosen listener."
+        },
+        {
+          "id": "retirement-log",
+          "file": "runtime/meter/test_log.py",
+          "symbol": "LogCases.test_retirement_filters_choices_records_and_totals",
+          "anchor": "def test_retirement_filters_choices_records_and_totals(self):",
+          "summary": "Verify all log views exclude retired accounts without removing stored history."
+        },
+        {
+          "id": "fresh-login",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts.test_reset_revokes_logins_and_same_name_gets_fresh_credentials",
+          "anchor": "def test_reset_revokes_logins_and_same_name_gets_fresh_credentials(self):",
+          "summary": "Verify retired IDs fail and a reused name gets fresh credentials and zero usage."
         }
       ]
     }
