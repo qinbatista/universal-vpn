@@ -175,7 +175,14 @@
           "file": "runtime/meter/node_api.py",
           "symbol": "phone_summary",
           "anchor": "def phone_summary(result):",
-          "summary": "Format the Shortcuts usage snapshot with totals first, active accounts before idle ones and one shared sampling notice."
+          "summary": "Format a four-column Shortcuts table with stable port order, combined transfer speed and retained usage."
+        },
+        {
+          "id": "usage-columns",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "table_row",
+          "anchor": "def table_row(name, speed, total, port):",
+          "summary": "Align proportional text with shared right edges for header and numeric cells."
         },
         {
           "id": "sample",

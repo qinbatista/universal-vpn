@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import unicodedata
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 # The native supervisor uses isolated Python. Only the read-only release is on the path.
@@ -29,7 +30,7 @@ LIVE = Path('/run/dockervpn/live.json')
 USAGE = Path('/var/lib/dockervpn/usage.json')
 SOCKET = '/run/vpn-api/nodes.sock'
 CHOICES = {f'{port} · {name}': port for port, name in PORTS.items()}
-SHORT_MODES = {443: 'VLESS', 7000: 'Hysteria2', 7001: 'Hysteria2 混淆', 7002: 'TUIC', 7003: 'Trojan'}
+SHORT_MODES = {443: 'VLESS', 7000: 'HY2', 7001: 'HY2 混淆', 7002: 'TUIC', 7003: 'Trojan'}
 
 
 class InvalidRequest(ValueError):
@@ -100,7 +101,8 @@ def readable(amount):
         return '<1 B'
     for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
         if amount < 1024 or unit == 'TiB':
-            return f'{amount:.0f} B' if unit == 'B' else f'{amount:.2f} {unit}'
+            precision = 0 if unit == 'B' or amount >= 1000 else 1 if amount >= 100 else 2
+            return f'{amount:.{precision}f} {unit}'
         amount /= 1024
 
 
@@ -115,49 +117,55 @@ def usage_sample():
     return active, None
 
 
-def speeds(up, down):
-    return f'↑ {readable(up)}/s　↓ {readable(down)}/s'
+# Show Result uses proportional text. Approximate advances in thousandths of an em
+# from the 17 pt system font, including the tighter decimal point between digits.
+ADVANCE = dict(zip('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (
+    604, 438, 578, 602, 618, 593, 611, 544, 613, 611,
+    648, 632, 690, 701, 570, 547, 721, 717, 242, 513, 633, 542, 849,
+    717, 746, 610, 746, 628, 612, 608, 712, 648, 942, 653, 630, 636,
+    526, 589, 534, 589, 546, 336, 584, 563, 222, 221, 518, 228, 845,
+    558, 565, 585, 584, 355, 498, 338, 558, 517, 749, 499, 518, 514,
+)))
+ADVANCE.update({' ': 256, '.': 215, '/': 279, '—': 849, '<': 604, '-': 446, '_': 558})
+EM, THIN, HAIR = '\u2003', '\u2009', '\u200a'
+ADVANCE.update({EM: 973, THIN: 115, HAIR: 45})
+
+
+def text_width(value):
+    width = 0
+    for char in value:
+        if not unicodedata.combining(char):
+            width += ADVANCE.get(char, 991 if unicodedata.east_asian_width(char) in ('W', 'F') else 550)
+    return width - 88 * value.count('Tr') - 15 * value.count('70')
+
+
+def table_row(name, speed, total, port):
+    # Measure to each absolute column edge so rounding never drifts across the row.
+    line, cursor = name, text_width(name)
+    if cursor + text_width(speed) > 10300:
+        line, cursor = name + '\n', 0
+    for value, edge in ((speed, 11000), (total, 17000), (port, 21000)):
+        width = text_width(value)
+        whole, remainder = divmod(max(500, edge - cursor - width), ADVANCE[EM])
+        thin, remainder = divmod(remainder, ADVANCE[THIN])
+        hair = round(remainder / ADVANCE[HAIR])
+        padding = EM * whole + THIN * thin + HAIR * hair
+        line += padding + value
+        cursor += text_width(padding) + width
+    return line
 
 
 def phone_summary(result):
     items = result['accounts']
-    period = '本月' if result['period'] == result['sample'][:7] else result['period']
-    retained = sum(item['retained_total'] for item in items)
-    sampled = result['sample'][11:19]
-    lines = [f"{period} {readable(result['total'])}　累计 {readable(retained)}"]
-    if any(item['up_bytes_per_second'] is None for item in items):
-        lines.append(f'{sampled}　速率采样中')
-        groups = [('节点用量', items)]
-    else:
-        up = sum(item['up_bytes_per_second'] for item in items)
-        down = sum(item['down_bytes_per_second'] for item in items)
-        lines.append(f'{sampled}　{speeds(up, down)}')
-        busy, idle = [], []
-        for item in items:
-            target = busy if item['up_bytes_per_second'] or item['down_bytes_per_second'] else idle
-            target.append(item)
-        groups = [('● 传输中', busy), ('○ 空闲', idle)]
-
-    lines.append('')
-    different_totals = retained != result['total']
-    columns = f'　{period} / 累计' if different_totals else ''
     named_ports = {row['port'] for row in items if row['name'] != '默认'}
-    for title, group in groups:
-        if not group:
-            continue
-        lines.append(f'{title}（{len(group)}）{columns}')
-        for item in sorted(group, key=lambda row: row['total'], reverse=True):
-            port = item['port']
-            label = item['name']
-            if label == '默认':
-                label = SHORT_MODES[port] + (' 默认' if port in named_ports else '')
-            port_text = str(port).ljust(4, '\u2007')
-            amount = readable(item['total'])
-            if different_totals:
-                amount += ' / ' + readable(item['retained_total'])
-            lines.append(f'{port_text}　{label} · {amount}')
-            if item['up_bytes_per_second'] or item['down_bytes_per_second']:
-                lines.append('　' + speeds(item['up_bytes_per_second'], item['down_bytes_per_second']))
+    lines = [table_row('名称', '速度', '总流量', 'Port'), '─' * 21]
+    for item in sorted(items, key=lambda row: row['port']):
+        port, name = item['port'], item['name']
+        if name == '默认' and port not in named_ports:
+            name = SHORT_MODES[port]
+        up, down = item['up_bytes_per_second'], item['down_bytes_per_second']
+        speed = '—' if up is None or down is None else readable(up + down) + '/s'
+        lines.append(table_row(name, speed, readable(item['retained_total']), str(port)))
     return '\n'.join(lines)
 
 
