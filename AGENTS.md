@@ -1,6 +1,6 @@
 # universal-vpn
 
-One Docker container serves five protocol folders. Follow [.agents/skills/ai-index/SKILL.md](.agents/skills/ai-index/SKILL.md) for source ownership and [.agents/skills/testing-skill/SKILL.md](.agents/skills/testing-skill/SKILL.md) for checks.
+One Docker container serves five protocol folders. Follow [skills/ai-index/SKILL.md](skills/ai-index/SKILL.md) for source ownership and [.agents/skills/testing-skill/SKILL.md](.agents/skills/testing-skill/SKILL.md) for checks.
 
 Public source contains templates and code only. Keep actual credentials, private addresses, certificate keys, import links and backup identities in ignored private/ or the deployment's native private owner; never stage them or copy them into an image. Cache/ is ignored task support, not service configuration or durable memory.
 

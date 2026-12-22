@@ -84,9 +84,13 @@ python3 -B tools/private_backup.py --private-dir private --work-dir Cache/YOUR_T
 
 The work directory must already exist under the task's ignored Cache. The tool archives only `secrets.json`, optional `client-links.txt` and `medians.json`; it excludes the identity file. It encrypts locally, verifies decryption, uploads ciphertext with S3 server-side encryption, downloads it again and compares bytes. Consumed plaintext and transport copies are removed. Keep `private/backup-age.key` separately backed up; it is deliberately excluded from both Git and S3. Restore requires that identity and `age -d`.
 
+## iPhone nodes and usage
+
+The [node API and Apple Shortcuts](skills/ai-index/nodes.md) require the native metered deployment. Use **新建 VPN 节点** to enter a name, choose a port, copy the private JSON to the local clipboard and show the Shadowrocket QR code. Use **VPN 节点流量** for a fresh snapshot of transfer rates and retained totals. Repeating the same name on the same port retrieves the same credentials. Choose a different name for each independently metered device.
+
 ## Verification
 
-Run the focused contract suite with an isolated project Cache directory. macOS/Linux:
+Run the full contract suite on macOS or Linux with the pinned packages from `runtime/meter/requirements-api.txt` on the Python path and an isolated project Cache directory. For only the original cross-platform rendering and migration checks, add `-p test_contracts.py`. macOS/Linux:
 
 ```text
 DVPN_TEST_CACHE=Cache/YOUR_TASK_RUN python3 -B -m unittest discover -s .agents/skills/testing-skill/tests -v
@@ -96,11 +100,11 @@ Windows PowerShell:
 
 ```powershell
 $env:DVPN_TEST_CACHE = 'Cache\YOUR_TASK_RUN'
-py -3 -B -m unittest discover -s .agents/skills/testing-skill/tests -v
+py -3 -B -m unittest discover -s .agents/skills/testing-skill/tests -p test_contracts.py -v
 ```
 
 Then run the native core `check` command and actual affected client flow. Public tests use synthetic data. Never publish live reports, rendered configurations or import URLs as test fixtures. See [AGENTS.md](AGENTS.md) for source/private ownership and [THIRD_PARTY.md](THIRD_PARTY.md) for upstream components.
 
 ## Optional account metering
 
-[Metering source and checks](.agents/skills/ai-index/meter.md) cover independent accounts on the five ports, monthly totals and a local SQLite destination journal. The default Compose service keeps its original entry point. Activation needs separate private storage and purpose-built core binaries. Tell users about collection and retention before enabling the journal.
+[Metering source and checks](skills/ai-index/meter.md) cover independent accounts on the five ports, monthly totals and a local SQLite destination journal. The default Compose service keeps its original entry point. Activation needs separate private storage and purpose-built core binaries. Tell users about collection and retention before enabling the journal.

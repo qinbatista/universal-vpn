@@ -1,0 +1,181 @@
+"""Private Unix-socket API for the metered VPN and Apple Shortcuts."""
+import base64
+from datetime import date
+import hashlib
+import hmac
+from http import HTTPStatus
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+from urllib.parse import parse_qs, unquote, urlsplit
+
+# The native supervisor uses isolated Python. Only the read-only release is on the path.
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / 'api_packages')]
+import segno
+from waitress import serve
+from accounts import PORTS, load_private, read, rows, valid_name
+from admin import manage
+from traffic import report
+
+PREFIX = '/universal-vpn/v1/'
+PEOPLE = Path('/run/vpn-accounts/accounts.json')
+SECRET = Path('/run/secrets/dockervpn.json')
+LIVE = Path('/run/dockervpn/live.json')
+USAGE = Path('/var/lib/dockervpn/usage.json')
+SOCKET = '/run/vpn-api/nodes.sock'
+CHOICES = {f'{port} · {name}': port for port, name in PORTS.items()}
+
+
+class InvalidRequest(ValueError):
+    """Only explicitly public messages from request validation may leave the API."""
+
+
+def live():
+    active = read(LIVE)
+    if not active['ok'] or not 0 <= time.time() - active['time'] < 15:
+        raise RuntimeError('meter not ready')
+    return active
+
+
+def create_node(payload):
+    if not isinstance(payload, dict) or set(payload) != {'name', 'port'}:
+        raise InvalidRequest('请输入节点名称并选择协议。')
+    port = payload['port']
+    if isinstance(port, str):
+        port = CHOICES.get(port, port)
+        if isinstance(port, str) and port in map(str, PORTS):
+            port = int(port)
+    if type(port) is not int or port not in PORTS:
+        raise InvalidRequest('请选择列表中的端口。')
+    try:
+        name = valid_name(payload['name'])
+    except ValueError as error:
+        raise InvalidRequest('名称限 1 至 48 个字符，不能使用“默认”、首尾空格或控制字符。') from error
+
+    node = manage({'action': 'add', 'name': name, 'port': port}, PEOPLE, SECRET, live, nonblocking=True)
+    created = node.pop('created')
+    uri = node['uri']
+    parts = urlsplit(uri)
+    node.update(server=parts.hostname, protocol=parts.scheme, mode=PORTS[port], options={key: values[0] for key, values in parse_qs(parts.query).items()})
+    if port in (443, 7002):
+        node['uuid'] = parts.username
+    if port != 443:
+        node['password'] = unquote(parts.password if port == 7002 else parts.username)
+    png = BytesIO()
+    segno.make_qr(uri, error='m').save(png, kind='png', scale=8, border=4)
+    return {'created': created, 'node': node, 'clipboard_json': json.dumps(node, ensure_ascii=False),
+            'qr_png_base64': base64.b64encode(png.getvalue()).decode('ascii')}
+
+
+def readable(amount):
+    if amount is None:
+        return '—'
+    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
+        if amount < 1024 or unit == 'TiB':
+            return f'{amount:.0f} B' if unit == 'B' else f'{amount:.2f} {unit}'
+        amount /= 1024
+
+
+def usage(query):
+    if len(query) > 256 or query.count('&') > 1:
+        raise InvalidRequest('无效的流量查询。')
+    filters = parse_qs(query, keep_blank_values=True, max_num_fields=2)
+    if set(filters) - {'id', 'period'} or any(len(values) != 1 or not values[0] for values in filters.values()):
+        raise InvalidRequest('无效的流量查询。')
+    account_id = filters.get('id', [None])[0]
+    registry = read(PEOPLE)
+    active = live()
+    state = read(USAGE)
+    if active['rev'] != registry['rev'] or active['ledger_updated'] != state['updated']:
+        raise RuntimeError('changing snapshot')
+    users = rows(load_private(SECRET), registry)
+    if account_id:
+        users = [user for user in users if user['id'] == account_id]
+        if not users:
+            raise InvalidRequest('没有找到对应的节点。')
+    period = filters.get('period', [state['current']])[0]
+    day = period if len(period) == 10 else None
+    try:
+        parsed = date.fromisoformat(day or period + '-01')
+    except ValueError as error:
+        raise InvalidRequest('请输入 YYYY-MM 或 YYYY-MM-DD。') from error
+    first = state['since'][:7] if state.get('keep_months', True) else state['current']
+    if (parsed.isoformat()[:len(period)] != period or len(period) not in (7, 10)
+            or not first <= period[:7] <= state['current']
+            or day and (period[:7] != state['current'] or not state['since'][:10] <= day <= active['sample'][:10])):
+        raise InvalidRequest('可查询保留月份的月报和本月的日报。')
+    result = report(users, state, active, month=period, day=day)
+    interval = active['interval_seconds']
+    result.update(interval_seconds=interval, retained_from=first)
+    lines = [f"流量 · {period} · {state['zone']}", f"采样时间 {active['sample'][11:19]}"]
+    for item in result['accounts']:
+        uid = item['id']
+        totals = [sum(month.get(uid, (0, 0))[i] for month in state['months'].values()) for i in range(2)]
+        up = down = None
+        if active['deltas'] is not None and 0 < interval < 15:
+            sent, received = active['deltas'].get(uid, (0, 0))
+            up, down = round(sent / interval, 2), round(received / interval, 2)
+        item.update(mode=PORTS[item['port']], retained_up=totals[0], retained_down=totals[1], retained_total=sum(totals), up_bytes_per_second=up, down_bytes_per_second=down)
+        speed = f"↑ {readable(up)}/s   ↓ {readable(down)}/s" if up is not None else '速率暂不可用'
+        lines.append(f"\n{item['name']} · {item['port']} · {item['mode']}\n{speed}\n本期 {readable(item['total'])}   累计 {readable(item['retained_total'])}")
+    result['summary'] = '\n'.join(lines)
+    return result
+
+
+def dispatch(env):
+    method, path, query = env['REQUEST_METHOD'], env['PATH_INFO'], env['QUERY_STRING']
+    if method == 'GET' and path == PREFIX + 'ports' and not query:
+        live()
+        return 200, {'choices': list(CHOICES), 'ports': [{'port': port, 'mode': mode} for port, mode in PORTS.items()]}
+    if method == 'GET' and path == PREFIX + 'usage':
+        return 200, usage(query)
+    if method == 'POST' and path == PREFIX + 'nodes' and not query:
+        if env.get('CONTENT_TYPE', '').split(';')[0].strip().lower() != 'application/json':
+            return 415, {'error': '请求需要 JSON 格式。'}
+        length = int(env.get('CONTENT_LENGTH') or 0)
+        if not 0 < length <= 2048:
+            return 413, {'error': '无效的请求长度。'}
+        payload = json.loads(env['wsgi.input'].read(length).decode('utf-8'))
+        result = create_node(payload)
+        return (201 if result['created'] else 200), result
+    return 404, {'error': '接口不存在。'}
+
+
+def authorized(header):
+    if not re.fullmatch(r'Bearer [a-f0-9]{64}', header):
+        return False
+    digest = hashlib.sha256(header[7:].encode()).hexdigest()
+    return hmac.compare_digest(digest, read(PEOPLE.with_name('node-api.json'))['sha256'])
+
+
+def application(env, respond):
+    auth = env.get('HTTP_AUTHORIZATION', '')
+    try:
+        if not authorized(auth):
+            status, body = 401, {'error': '密钥无效，请检查快捷指令目录中的密钥文件。'}
+        else:
+            status, body = dispatch(env)
+    except InvalidRequest as error:
+        status, body = 400, {'error': str(error)}
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        status, body = 400, {'error': '无法读取 JSON。'}
+    except BlockingIOError:
+        status, body = 409, {'error': '正在开通其他节点，请稍后用原名称和端口重试。'}
+    except Exception:
+        status, body = 503, {'error': 'VPN 状态尚未确认，请稍后重试。重复提交相同名称和端口不会重复开通。'}
+    content = json.dumps({'error': '', **body}, ensure_ascii=False, separators=(',', ':')).encode()
+    respond(f'{status} {HTTPStatus(status).phrase}', [('Content-Type', 'application/json; charset=utf-8'),
+            ('Content-Length', str(len(content))), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff')])
+    return [content]
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    serve(application, unix_socket=SOCKET, unix_socket_perms='600', threads=4, connection_limit=32,
+          max_request_header_size=8192, max_request_body_size=4096, channel_timeout=60,
+          cleanup_interval=5, expose_tracebacks=False)

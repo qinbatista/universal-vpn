@@ -1,4 +1,5 @@
 """Root-only guest entry. Commands arrive on stdin, never as shell fragments."""
+import copy
 import fcntl
 from datetime import date
 import json
@@ -59,42 +60,60 @@ def main(req):
             time.sleep(2)
     if action not in ('link','add'):
         raise ValueError('bad action')
-    with (ROOT/'accounts/manage.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
-        private=load_private(ROOT/'secrets.json')
-        registry=read(PEOPLE)
-        old=read(PEOPLE)
-        current=live()
-        if current['rev']!=registry['rev']:
+    result = manage(req, PEOPLE, ROOT/'secrets.json', live)
+    if action == 'add':
+        del result['uri']
+    respond(result)
+
+
+def manage(req, people, secret, status, *, nonblocking=False):
+    """Serialize the CLI and HTTPS writers through the same on-disk lock."""
+    with people.with_name('manage.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0))
+        private = load_private(secret)
+        registry = read(people)
+        current = status()
+        if current['rev'] != registry['rev']:
             raise RuntimeError('active revision mismatch')
-        if action=='link':
-            user=next((u for u in rows(private,registry) if u['id']==req['id']),None)
-            if not user or user['id'] not in current['ids']:
+        users = rows(private, registry)
+        if req['action'] == 'link':
+            row = next((user for user in users if user['id'] == req['id']), None)
+            if not row or row['id'] not in current['ids']:
                 raise ValueError('unknown account')
-            respond({'name':user['name'],'id':user['id'],'port':user['port'],'uri':link(private,user)})
-            return
-        row,created=add(registry,req['port'],req['name'])
+            return {'name': row['name'], 'id': row['id'], 'port': row['port'], 'uri': link(private, row)}
+        if req['action'] != 'add':
+            raise ValueError('bad action')
+        candidate = copy.deepcopy(registry)
+        row, created = add(candidate, req['port'], req['name'])
+        uri = link(private, row)
         if created:
-            rows(private,registry)
-            registry['rev']=secrets.token_hex(16)
-            save(PEOPLE,registry)
+            rows(private, candidate)
+            candidate['rev'] = secrets.token_hex(16)
+            save(people, candidate)
             try:
-                for _ in range(60):
-                    time.sleep(.65)
-                    try:
-                        status=live()
-                    except (RuntimeError,subprocess.SubprocessError):
-                        continue
-                    if status['rejected']==registry['rev']:
-                        raise RuntimeError('new registry rejected')
-                    if status['rev']==registry['rev'] and row['id'] in status['ids']:
-                        break
-                else:
-                    raise RuntimeError('reload did not complete')
+                wait_active(status, candidate['rev'], row['id'])
             except BaseException:
-                save(PEOPLE,old)
+                if read(people)['rev'] == candidate['rev']:
+                    save(people, registry)
                 raise
-        respond({'name':row['name'],'id':row['id'],'port':row['port'],'created':created})
+        elif row['id'] not in current['ids']:
+            raise RuntimeError('account is not active')
+        return {'name': row['name'], 'id': row['id'], 'port': row['port'], 'created': created, 'uri': uri}
+
+
+def wait_active(status, revision, account_id):
+    deadline = time.monotonic() + 39
+    while time.monotonic() < deadline:
+        time.sleep(.35)
+        try:
+            current = status()
+        except (RuntimeError, subprocess.SubprocessError, FileNotFoundError):
+            continue
+        if current['rejected'] == revision:
+            raise RuntimeError('new registry rejected')
+        if current['rev'] == revision and account_id in current['ids']:
+            return
+    raise RuntimeError('reload did not complete')
 
 
 if __name__=='__main__':

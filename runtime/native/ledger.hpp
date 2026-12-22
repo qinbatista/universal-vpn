@@ -6,9 +6,10 @@ void add(J& bucket,string period,string id,const Totals& delta) {
     if(dst.is_null()) dst=Totals{};
     for(int i=0;i<2;i++) dst[i]=dst[i].get<long long>()+delta[i];
 }
-void account(J& ledger,const J& users,const J& counts,const std::map<string,string>& epochs,
-             const string& at,const string& event) {
+J account(J& ledger,const J& users,const J& counts,const std::map<string,string>& epochs,
+          const string& at,const string& event) {
     J next=ledger;
+    J deltas=J::object();
     string month=at.substr(0,7);
     check(next.at("schema")==1&&next.at("zone")=="America/Los_Angeles"&&next.at("current")<=month);
     bool changed=next.at("current")!=month;
@@ -37,6 +38,7 @@ void account(J& ledger,const J& users,const J& counts,const std::map<string,stri
         if(same&&prior[1]==raw) continue;
         if(delta[0]||delta[1]) {
             add(next["months"],month,id,delta);add(next["days"],at.substr(0,10),id,delta);
+            deltas[id]=delta;
         }
         prior=J::array({epoch,raw});changed=true;
     }
@@ -47,4 +49,5 @@ void account(J& ledger,const J& users,const J& counts,const std::map<string,stri
         changed=true;
     }
     if(changed){save(usage,next);ledger=std::move(next);}
+    return deltas;
 }

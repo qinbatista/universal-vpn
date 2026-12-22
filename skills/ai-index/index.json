@@ -2,15 +2,15 @@
   "schema_version": 1,
   "project": "universal-vpn",
   "rules": {
-    "repository": ".agents/skills/ai-index/repository.md",
-    "structure": ".agents/skills/ai-index/structure.md",
-    "verification": ".agents/skills/ai-index/verification.md"
+    "repository": "skills/ai-index/repository.md",
+    "structure": "skills/ai-index/structure.md",
+    "verification": "skills/ai-index/verification.md"
   },
   "modules": [
     {
       "id": "runtime",
       "summary": "Five public inbound templates, private rendering and one-container two-core lifecycle",
-      "document": ".agents/skills/ai-index/runtime.md",
+      "document": "skills/ai-index/runtime.md",
       "sources": [
         "Dockerfile",
         "compose.yaml",
@@ -65,7 +65,7 @@
     {
       "id": "meter",
       "summary": "Optional per-port accounts, non-resetting usage counters and local destination queries",
-      "document": ".agents/skills/ai-index/meter.md",
+      "document": "skills/ai-index/meter.md",
       "sources": [
         "runtime/meter/accounts.py",
         "runtime/meter/admin.py",
@@ -106,13 +106,97 @@
           "symbol": "Journal",
           "anchor": "class Journal:",
           "summary": "Bound the event queue, aggregate authorized destinations by minute and expire old details."
+        },
+        {
+          "id": "activate-account",
+          "file": "runtime/meter/admin.py",
+          "symbol": "manage",
+          "anchor": "def manage(req, people, secret, status, *, nonblocking=False):",
+          "summary": "Serialize registry writes and wait for the live revision and ID before releasing credentials."
+        }
+      ]
+    },
+    {
+      "id": "nodes",
+      "summary": "Private iPhone node provisioning, PNG and JSON responses, native sample deltas and usage queries",
+      "document": "skills/ai-index/nodes.md",
+      "sources": [
+        "runtime/meter/node_api.py",
+        "runtime/meter/requirements-api.txt",
+        "runtime/native/main.cpp",
+        "runtime/native/platform.hpp",
+        "runtime/native/ledger.hpp",
+        "runtime/native/journal.hpp",
+        "tools/node_shortcuts.py",
+        "THIRD_PARTY.md",
+        ".dockerignore"
+      ],
+      "dependencies": [
+        {
+          "module": "meter",
+          "reason": "Uses the shared registry lock, authenticated links and retained account totals."
+        },
+        {
+          "module": "operations",
+          "reason": "Uses the quiet macOS host process launcher to sign workflows."
+        }
+      ],
+      "code_targets": [
+        {
+          "id": "authorize",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "application",
+          "anchor": "def application(env, respond):",
+          "summary": "Authenticate every operation and restrict error details."
+        },
+        {
+          "id": "node-output",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "create_node",
+          "anchor": "def create_node(payload):",
+          "summary": "Return one verified account as a QR PNG and clipboard JSON."
+        },
+        {
+          "id": "usage",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "usage",
+          "anchor": "def usage(query):",
+          "summary": "Join period totals and recent sample deltas by immutable account ID."
+        },
+        {
+          "id": "sample",
+          "file": "runtime/native/main.cpp",
+          "symbol": "sample",
+          "anchor": "bool sample(string event=\"\") {",
+          "summary": "Timestamp committed deltas with a monotonic interval and mark unavailable rates."
+        },
+        {
+          "id": "native-accounting",
+          "file": "runtime/native/ledger.hpp",
+          "symbol": "account",
+          "anchor": "J account(J& ledger,const J& users,const J& counts,const std::map<string,string>& epochs,",
+          "summary": "Commit differences to durable totals before exposing them to the API."
+        },
+        {
+          "id": "socket-health",
+          "file": "runtime/native/platform.hpp",
+          "symbol": "api_listening",
+          "anchor": "bool api_listening() {",
+          "summary": "Probe the local API socket only when enabled."
+        },
+        {
+          "id": "ios",
+          "file": "tools/node_shortcuts.py",
+          "symbol": "build",
+          "anchor": "def build(self, create):",
+          "summary": "Define the interactive create flow and the separate usage lookup."
         }
       ]
     },
     {
       "id": "operations",
       "summary": "Portable preparation, explicit Linux cutover and client-encrypted private S3 backups",
-      "document": ".agents/skills/ai-index/operations.md",
+      "document": "skills/ai-index/operations.md",
       "sources": [
         "tools/dockervpn.py",
         "tools/private_backup.py",
@@ -160,7 +244,7 @@
     {
       "id": "client",
       "summary": "Native authorized macOS Shadowrocket import, real China acceptance and measured profile names",
-      "document": ".agents/skills/ai-index/client.md",
+      "document": "skills/ai-index/client.md",
       "sources": [
         "tools/shadowrocket_client.py"
       ],
@@ -201,12 +285,13 @@
     {
       "id": "verification",
       "summary": "Synthetic contract tests and actual deployed core/client acceptance",
-      "document": ".agents/skills/ai-index/verification.md",
+      "document": "skills/ai-index/verification.md",
       "sources": [
         ".agents/skills/testing-skill/SKILL.md",
         ".agents/skills/testing-skill/tests/test_contracts.py",
         "runtime/meter/test_log.py",
-        "runtime/meter/test_meter.py"
+        "runtime/meter/test_meter.py",
+        ".agents/skills/testing-skill/tests/test_nodes.py"
       ],
       "dependencies": [
         {
@@ -220,6 +305,10 @@
         {
           "module": "meter",
           "reason": "Exercises synthetic credentials, counter resets, retention and local queries."
+        },
+        {
+          "module": "nodes",
+          "reason": "Checks the HTTP contracts and Apple action graph."
         }
       ],
       "code_targets": [
@@ -229,6 +318,13 @@
           "symbol": "ConfigurationContracts",
           "anchor": "class ConfigurationContracts(unittest.TestCase):",
           "summary": "Synthetic tests cover five distinct ports, quoting, typed copies, permissions, and symlink refusal."
+        },
+        {
+          "id": "node-contracts",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts",
+          "anchor": "class NodeContracts(unittest.TestCase):",
+          "summary": "Check API authentication, activation, reports and iPhone workflows without deployment secrets."
         }
       ]
     }

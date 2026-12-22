@@ -12,6 +12,7 @@ Keep test output and temporary fixtures in the caller's task Cache. Never use pr
 |---|---|---|
 | Five public templates render into exactly five distinct inbounds with secrets kept separate | 1 | `.agents/skills/testing-skill/tests/test_contracts.py`; Python unittest |
 | A failed stop restores the previous restart policy and running owner | 1 | Same contract suite; isolated mocked Docker failure boundary |
+| Key validation, idempotent activation, QR and clipboard, rates and Shortcut actions | 1 | `tests/test_nodes.py` with the optional API packages on the Python path |
 | Both real cores accept generated configuration | 2 | `runtime/supervisor.py check` in the built container |
 | A real core exit ends its peer and the complete container | 2 | `runtime/supervisor.py serve/health`; task-owned network-disabled container through native Docker APIs |
 | Current one-container endpoints authenticate and carry real traffic from China; client names use measured medians | 2 | `tools/shadowrocket_client.py` on the authorized macOS client |
@@ -24,4 +25,8 @@ For the lifecycle boundary, start one uniquely owned test container without publ
 
 From the repository root, set `VPN_TEMPLATE_DIR` to the absolute repository root and `TMPDIR` to an empty task Cache directory. Run `python3 -B -m unittest discover -s runtime/meter`. The synthetic tests cover per-port credentials, account links, rejected changes, counter restarts, query filters, private file permissions and calendar rollover. Set `DVPN_TEST_CACHE` to the task directory for the original contract suite.
 
-For deployed metering use the [meter health command](../ai-index/meter.md). A read-only report must exclude credential fields. Keep destination results private. A change to the core hooks requires isolated TCP and UDP transfers with two test accounts per port.
+For deployed metering use the [meter health command](../../../skills/ai-index/meter.md). A read-only report must exclude credential fields. Keep destination results private. A change to the core hooks requires isolated TCP and UDP transfers with two test accounts per port.
+
+## Node API integration
+
+Run the [API checks](../../../skills/ai-index/nodes.md) in a private test deployment with generated credentials. For each of the five choices, issue the same request twice, decode the PNG and compare the URI to the clipboard JSON. Transfer HTTPS and UDP using two independent accounts per port. Verify idle rates, restart persistence, service health, and a rejected mutation without printing any credentials. Never stop a production core to test lifecycle behavior.

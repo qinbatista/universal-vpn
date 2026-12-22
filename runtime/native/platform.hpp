@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <sys/random.h>
 #include <signal.h>
@@ -112,9 +113,18 @@ bool listeners() {
     }
     return tcp.empty()&&udp.empty();
 }
+bool api_listening() {
+    if(!std::filesystem::is_directory("/run/vpn-api")) return true;
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
+    if(fd<0) return false;
+    sockaddr_un address{AF_UNIX,"/run/vpn-api/nodes.sock"};
+    bool ready=connect(fd,reinterpret_cast<sockaddr*>(&address),sizeof address)==0;
+    close(fd);
+    return ready;
+}
 bool healthy() {
     J kids=load(run+"children.json"),live=load(run+"live.json");
     for(auto &item:kids) if(kill(item.at("pid").get<int>(),0)) return false;
     auto age=wall()-live.at("time").get<double>();
-    return kids.size()==2&&live.at("ok")==true&&live.value("journal",false)&&age>=0&&age<15&&listeners();
+    return kids.size()==2&&live.at("ok")==true&&live.value("journal",false)&&age>=0&&age<15&&listeners()&&api_listening();
 }
