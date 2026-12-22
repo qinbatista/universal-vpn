@@ -3,6 +3,7 @@
 skills
 Cache
 private
+runtime/meter/report_packages
 .env
 .env.*
 __pycache__

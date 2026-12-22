@@ -54,10 +54,15 @@ class NodeContracts(unittest.TestCase):
         response = {}
         def receive(status, headers):
             response['status'] = int(status.split()[0])
+            response['headers'] = dict(headers)
             self.assertEqual(dict(headers)['Cache-Control'], 'no-store')
         body = b''.join(api.application(env, receive))
         self.assertNotIn(self.key.encode(), body)
         self.assertNotIn(self.private['reality']['private_key'].encode(), body)
+        if response['headers']['Content-Type'] == 'application/pdf':
+            self.assertEqual(int(response['headers']['Content-Length']), len(body))
+            self.assertEqual(response['headers']['Content-Disposition'], 'inline; filename="VPN.pdf"')
+            return response['status'], body
         result = json.loads(body)
         # Shortcuts can treat a present empty string as a value and take its exit branch.
         if response['status'] < 400:
@@ -68,7 +73,7 @@ class NodeContracts(unittest.TestCase):
         return response['status'], result
 
     def test_auth_and_validation_precede_writes(self):
-        for endpoint in ('ports', 'usage', 'nodes'):
+        for endpoint in ('ports', 'usage', 'usage.pdf', 'nodes'):
             self.assertEqual(self.request(endpoint, key='0' * 64)[0], 401)
         for port in (True, 443.0, 22, {}, '443 · invented'):
             self.assertEqual(self.request('nodes', dict(name='手机', port=port))[0], 400)
@@ -175,7 +180,7 @@ class NodeContracts(unittest.TestCase):
         row, = result['accounts']
         self.assertEqual((row['up_bytes_per_second'], row['down_bytes_per_second']), (10, 80))
         self.assertEqual((row['total'], row['retained_total']), (520, 527))
-        self.assertEqual(result['summary'].splitlines()[-1].split(), ['默认', '<1', '<1', '<1', '<1', '<1', '7000'])
+        self.assertEqual(api.display_table(result)[1][-1], ('默认', '<1', '<1', '<1', '<1', '<1', '7000'))
         self.assertEqual(result['overview'], dict(peak_up_bytes_per_second=10, peak_down_bytes_per_second=80,
                                                   retained_up=123, retained_down=404, retained_total=527))
         self.assertNotIn('password', json.dumps(result))
@@ -195,7 +200,7 @@ class NodeContracts(unittest.TestCase):
         save(api.LIVE, {**read(api.LIVE), 'time': time.time() - 30})
         self.assertEqual(self.request('usage')[0], 503)
 
-    def test_phone_table_has_one_header_and_one_row_per_account(self):
+    def test_phone_table_has_two_lines_per_account_and_fits_portrait_width(self):
         self.state['months'] = {'2026-02': {'7000-default': [0, 3 << 30], '7001-default': [1 << 30, 0]}}
         save(api.USAGE, self.state)
         sample = read(api.LIVE)
@@ -204,19 +209,21 @@ class NodeContracts(unittest.TestCase):
             save(api.LIVE, {**sample, 'deltas': speeds})
             report = self.request('usage')[1]
             self.assertEqual([item['port'] for item in report['accounts']], list(PORTS))
-            header, units, overview, rule, *rows = report['summary'].splitlines()
-            self.assertEqual(header.split(), ['姓名', '↑峰值', '↓峰值', '上传', '下载', '合计', '端口'])
-            self.assertEqual(units.split(), ['MB/s', 'MB/s', 'GB', 'GB', 'GB'])
-            peaks = ['<1', '<1'] if count else ['0', '0']
-            self.assertEqual(overview.split(), ['总计', *peaks, '1', '3', '4', '—'])
+            lines = report['summary'].splitlines()
+            header, units, overview, peak_row, rule, *rows = lines
+            self.assertEqual(header.split(), ['姓名', '↑GB', '↓GB', '合计GB'])
+            self.assertEqual(units.split(), ['峰值', 'MB/s', 'MB/s', '端口'])
+            self.assertEqual(overview.split(), ['总计', '1', '3', '4'])
+            self.assertEqual(peak_row.split(), ['峰值', *(['<1', '<1'] if count else ['0', '0']), '—'])
             self.assertEqual(set(rule), {'─'})
-            self.assertEqual([row.split()[-1] for row in rows], ['7000', '7001', '443', '7002', '7003'])
-            self.assertEqual([row.split()[5] for row in rows], ['3', '1', '0', '0', '0'])
-            self.assertEqual([row.split()[3:5] for row in rows[:2]], [['0', '3'], ['1', '0']])
-            for row in rows:
+            self.assertEqual(len(rows), len(PORTS) * 2)
+            self.assertLessEqual(max(map(api.text_width, lines)), 12100)
+            self.assertEqual([row.split()[-1] for row in rows[1::2]], ['7000', '7001', '443', '7002', '7003'])
+            self.assertEqual([row.split()[-1] for row in rows[::2]], ['3', '1', '0', '0', '0'])
+            self.assertEqual([row.split()[1:3] for row in rows[::2][:2]], [['0', '3'], ['1', '0']])
+            for row in rows[1::2]:
                 active = row.split()[-1] + '-default' in speeds
                 self.assertEqual(row.split()[1:3], ['<1', '<1'] if active else ['0', '0'])
-            self.assertTrue(all(len(row.split()) == 7 and row.split()[0] == '默认' for row in rows))
 
     def test_display_ranks_exact_retained_bytes_before_rounding_and_keeps_overview_first(self):
         self.state.update(current='2026-03', months={
@@ -228,26 +235,27 @@ class NodeContracts(unittest.TestCase):
         for query in ('usage', 'usage?period=2026-02'):
             report = self.request(query)[1]
             self.assertEqual([item['port'] for item in report['accounts']], list(PORTS))
-            _, _, overview, _, *rows = report['summary'].splitlines()
+            _, _, overview, _, _, *rows = report['summary'].splitlines()
             self.assertEqual(overview.split()[0], '总计')
-            self.assertEqual([row.split()[-2:] for row in rows], [
+            self.assertEqual([[a.split()[-1], b.split()[-1]] for a, b in zip(rows[::2], rows[1::2])], [
                 ['10', '7002'], ['10', '7001'], ['10', '7000'], ['10', '7003'], ['0', '443']])
 
     def test_column_edges_stay_fixed_for_mixed_width_values_and_names(self):
         for name, *cells in [
-            ('姓名', '↑峰值', '↓峰值', '上传', '下载', '合计', '端口'),
-            ('总计', '999', '876', '777', '220', '997', '—'),
-            ('默认', '0', '—', '0', '0', '0', '443'),
-            ('旅行 A', '15', '870', '370', '533', '903', '7001'),
-            ('Office', '—', '—', '<1', '65', '65', '7000'),
-            ('一个很长的节点名称', '<1', '12', '1', '1', '2', '7003'),
+            ('姓名', '↑GB', '↓GB', '合计GB'),
+            ('峰值', 'MB/s', 'MB/s', '端口'),
+            ('总计', '999', '876', '997'),
+            ('默认', '0', '—', '443'),
+            ('旅行 A', '15', '870', '7001'),
+            ('Office', '—', '—', '7000'),
+            ('一个很长的节点名称', '<1', '12', '7003'),
         ]:
             row = api.table_row(name, *cells)
             self.assertTrue(row.endswith(cells[-1]))
             self.assertTrue(row.startswith(name))
             numbers = row.splitlines()[-1]
             end = 0
-            for cell, edge in zip(cells, (5800, 9200, 12000, 14800, 17600, 20800)):
+            for cell, edge in zip(cells, (4800, 7800, 11800)):
                 end = numbers.index(cell, end) + len(cell)
                 self.assertAlmostEqual(api.text_width(numbers[:end]), edge, delta=23)
 
@@ -269,7 +277,7 @@ class NodeContracts(unittest.TestCase):
         save(api.USAGE, self.state)
         save(api.LIVE, {**read(api.LIVE), 'sample': '2026-03-03T11:22:00-08:00', 'deltas': {user['id']: [1_250_000, 2_500_000]}})
         result = self.request('usage')[1]
-        names = [row.split() for row in result['summary'].splitlines() if row.endswith('7001')]
+        names = [list(row) for row in api.display_table(result)[1] if row[-1] == '7001']
         self.assertEqual(names[0], ['陈小明', '<1', '1', '25', '<1', '25', '7001'])
         self.assertEqual(names[1][0], '默认')
         self.assertEqual(result['total'], 5_250_000)
@@ -284,11 +292,11 @@ class NodeContracts(unittest.TestCase):
         self.assertEqual(report['overview']['retained_up'], 1_200_800_000)
         self.assertEqual(report['overview']['retained_down'], 125_600_000)
         self.assertEqual(report['overview']['retained_total'], 1_326_400_000)
-        self.assertEqual(report['summary'].splitlines()[1].split(), ['MB/s', 'MB/s', 'GB', 'MB', 'GB'])
-        self.assertEqual(report['summary'].splitlines()[2].split(), ['总计', '0', '0', '1', '126', '1', '—'])
+        self.assertEqual(list(api.display_table(report)[0]), ['MB/s', 'MB/s', 'GB', 'MB', 'GB'])
+        self.assertEqual(list(api.display_table(report)[1][0]), ['总计', '0', '0', '1', '126', '1', '—'])
         filtered = self.request('usage?id=7000-default')[1]
         self.assertEqual(filtered['overview']['retained_total'], 650_700_000)
-        self.assertEqual(filtered['summary'].splitlines()[2].split(), ['总计', '0', '0', '601', '50', '651', '—'])
+        self.assertEqual(list(api.display_table(filtered)[1][0]), ['总计', '0', '0', '601', '50', '651', '—'])
 
     def test_whole_traffic_uses_larger_remainder_and_preserves_subunit_values(self):
         pairs = [(43_400_000, 26_300_000), (2_600_000, 8_800_000), (5_000_000, 1), (0, 0)]
@@ -320,9 +328,9 @@ class NodeContracts(unittest.TestCase):
         self.assertEqual(result['peaks_since'], frame['sample'])
         self.assertEqual(result['accounts'][-1]['down_bytes_per_second'], 0)
         self.assertEqual(result['accounts'][-1]['peak_down_bytes_per_second'], 30_000_000)
-        named = [row.split() for row in result['summary'].splitlines() if row.startswith(('张三', '李四'))]
+        named = [list(row) for row in api.display_table(result)[1] if row[0] in ('张三', '李四')]
         self.assertEqual(named, [['张三', '10', '20', '0', '0', '0', '7000'], ['李四', '2', '30', '0', '0', '0', '7000']])
-        self.assertEqual(result['summary'].splitlines()[2].split(), ['总计', '10', '30', '0', '0', '0', '—'])
+        self.assertEqual(list(api.display_table(result)[1][0]), ['总计', '10', '30', '0', '0', '0', '—'])
         self.assertEqual(result['overview']['peak_up_bytes_per_second'], 10_000_000)
         self.assertEqual(result['overview']['peak_down_bytes_per_second'], 30_000_000)
 
@@ -333,8 +341,8 @@ class NodeContracts(unittest.TestCase):
         self.assertIsNone(result['peaks_since'])
         self.assertIsNone(result['overview']['peak_up_bytes_per_second'])
         self.assertIsNone(result['overview']['peak_down_bytes_per_second'])
-        self.assertEqual(result['summary'].splitlines()[2].split(), ['总计', '—', '—', '0', '0', '0', '—'])
-        self.assertTrue(all(row.split()[1:3] == ['—', '—'] for row in result['summary'].splitlines()[4:]))
+        self.assertEqual(list(api.display_table(result)[1][0]), ['总计', '—', '—', '0', '0', '0', '—'])
+        self.assertTrue(all(row.split()[1:3] == ['—', '—'] for row in result['summary'].splitlines()[6::2]))
         path = api.USAGE.with_name('peaks.json')
         self.assertFalse(path.exists())
         self.activate()
@@ -355,8 +363,37 @@ class NodeContracts(unittest.TestCase):
         self.assertIn('默认', report['summary'])
         self.assertEqual(report['summary'].count('7000'), 2)
         self.assertNotIn('速率采样中', report['summary'])
-        named = [row.split() for row in report['summary'].splitlines() if row.startswith('旅行')]
+        named = [list(row) for row in api.display_table(report)[1] if row[0] == '旅行']
         self.assertEqual(named, [['旅行', '0', '<1', '0', '0', '0', '7000']])
+
+    def test_pdf_authentication_display_only_input_and_failed_renderer_recovery(self):
+        with patch('node_api.subprocess.run') as worker:
+            self.assertEqual(self.request('usage.pdf', key='0' * 64)[0], 401)
+            self.assertEqual(self.request('usage.pdf?unexpected=1')[0], 400)
+            worker.assert_not_called()
+            worker.return_value.stdout = b'incomplete'
+            self.assertEqual(self.request('usage.pdf')[0], 503)
+            worker.return_value.stdout = b'%PDF-1.4\n%%EOF'
+            self.assertEqual(self.request('usage.pdf'), (200, worker.return_value.stdout))
+            args = worker.call_args.kwargs
+            self.assertTrue(args['check'])
+            self.assertLessEqual(args['timeout'], 15)
+            data = json.loads(args['input'])
+            self.assertEqual(data[2][0][0], '总计')
+            self.assertEqual(len(data[2]), len(PORTS) + 1)
+            self.assertNotIn('7000-default', str(data))
+            self.assertNotIn('password', str(data))
+            self.assertNotIn(self.key, str(data))
+
+    def test_pdf_workflow_uses_direct_preview_and_no_storage_actions(self):
+        flow = Workflow('https://example.org').build(False, pdf=True)
+        actions = flow['WFWorkflowActions']
+        self.assertEqual([a['WFWorkflowActionIdentifier'].split('actions.')[1] for a in actions],
+                         ['documentpicker.open', 'detect.text', 'downloadurl', 'previewdocument'])
+        download, preview = [a['WFWorkflowActionParameters'] for a in actions[-2:]]
+        self.assertEqual(download['WFURL']['Value']['string'], 'https://example.org/universal-vpn/v1/usage.pdf')
+        self.assertIn('Authorization', str(download['WFHTTPHeaders']))
+        self.assertEqual(preview['WFInput']['Value']['OutputUUID'], download['UUID'])
 
     def test_shortcut_outputs_and_key_separation(self):
         for create in (True, False):

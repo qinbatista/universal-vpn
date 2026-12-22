@@ -1,4 +1,5 @@
 /Cache/
+/runtime/meter/report_packages/
 private/
 .env
 .env.*

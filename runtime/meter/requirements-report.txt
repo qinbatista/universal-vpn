@@ -1,0 +1,4 @@
+# Optional portrait PDF renderer for CPython 3.12 on Alpine Linux ARM64.
+reportlab==4.4.10 --hash=sha256:5abc815746ae2bc44e7ff25db96814f921349ca814c992c7eac3c26029bf7c24
+pillow==13.0.0 --hash=sha256:4bd024d567eca931b668978d672dba914d4b8e2628e2c3073a2ad178de8a2620
+charset-normalizer==3.5.3 --hash=sha256:1b2704f4651539eab50ba104a975b96c3cd5246011aa0755d2dd71ac12546644

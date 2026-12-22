@@ -9,9 +9,22 @@ This option uses the native Linux manager in `runtime/native/main.cpp` with the 
 3. Mount an owner-only shared directory at `/run/vpn-api` to opt in. Route only `/universal-vpn/v1/*` from the trusted HTTPS origin to its `nodes.sock` Unix socket. Keep response caching disabled, limit bodies to 4 KiB and allow at least 45 seconds for activation. Never expose the Docker socket or log authorization headers, requests, responses or import URLs.
 4. Use `/manager check` and `/manager health`. Confirm an unauthenticated request returns 401, the configured key lists five ports, and the original HTTPS routes still work. Test node creation, QR decoding and traffic on an isolated account registry.
 
+## Optional PDF runtime
+
+On Alpine ARM64 with CPython 3.12, install the renderer next to `node_api.py`. Run `python3 -m pip install --require-hashes --only-binary=:all: --no-compile --target report_packages -r requirements-report.txt` before mounting the release read-only. Keep the packages outside source control. Copy the following two files from [the Android font release](https://github.com/aosp-mirror/platform_frameworks_base/tree/android-4.4.4_r1/data/fonts) into `report_packages` after checking their SHA-256 digests.
+
+| File | SHA-256 |
+|---|---|
+| `DroidSansFallback.ttf` | `05d71b179ef97b82cf1bb91cef290c600a510f77f39b4964359e3ef88378c79d` |
+| `NOTICE` | `38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a` |
+
+Authenticated `GET usage.pdf` returns an inline `application/pdf` document with `Cache-Control: no-store`. The renderer receives only the sample time and formatted cells over standard input. It returns PDF bytes on standard output and exits. The API serializes renders and enforces a timeout. Keep ordinary usage, account and peak records in their existing owners.
+
 ## iPhone
 
 Run `python3 -B tools/node_shortcuts.py https://vpn.example.com --work TASK_CACHE --output PRIVATE_DIRECTORY` on a Mac with two existing directories. Apple receives key-free workflows during signing. Store the exact token with no newline in iCloud Drive under `Shortcuts/Universal VPN/api-key.txt`. Add the signed workflows once on a device with Shortcuts iCloud Sync enabled. On first use, grant access to this file and the expected HTTPS host. Keep the key private. The QR code and clipboard link each grant use of that specific account.
+
+Add `--report-only` to sign the portrait viewer separately. It uses the same key file and sends the HTTPS response straight to Quick Look without saving the report, updating the clipboard or opening a public link. An existing text shortcut automatically uses the compact API summary.
 
 ## JSON contract
 
@@ -22,7 +35,7 @@ Send `Authorization: Bearer TOKEN` on every request. The paths below are relativ
 - The shortcut copies `node.uri` locally. The `qr_png_base64` image encodes that exact URI. The fragment, `node.name` and `shadowrocket.title` share a public port title. Keep the submitted name in the private registry and administrator usage report. To preserve original client titles, optionally store a JSON object mapping decimal port strings to approved public titles in `/run/vpn-accounts/node-titles.json` (0600). Missing entries use the technical protocol name. Keep this file outside Git.
 - Accounts on one port share a public title. Bind credentials and statistics to the immutable account ID. Test two names per port and verify the decoded links select different credentials, even when they have identical titles. Hysteria2 uses Shadowrocket's `peer` for the TLS name and preserves the shared Salamander transport settings on port 7001. Other protocols keep their own transport and TLS options.
 - `shadowrocket` contains the connection fields with a string port and the matching `title` last. It omits device-specific profile IDs, timestamps and performance fields. Use the URI for import. `clipboard_json` remains a serialized copy of `node` for existing API clients. Reimport the create shortcut to update older copies that read `clipboard_json`.
-- The traffic Shortcut displays `summary` with a header, units, the overview, a rule and one row per account. Sort the display rows by descending `retained_total` in bytes before rounding. Break ties by ascending port and preserve the existing order within tied ports. Keep the registered name on the left, peak upload (↑), peak download (↓), retained upload, retained download, combined traffic and the port alone on the right. Preserve account order in JSON. Check long names and shared ports with the system font.
+- Both viewers sort by descending `retained_total` in bytes before rounding. Break ties by ascending port and preserve the existing order within tied ports. Preserve account order in JSON. The compact `summary` pairs each name and its upload, download and combined totals with a second line of peaks and the port. The PDF repeats the overview and column headers on each page, with the name on the left and port on the right.
 - The first data row uses `overview`. Sum the filtered accounts' `retained_up`, `retained_down` and `retained_total` in bytes before rounding. Take the largest observed `peak_up_bytes_per_second` and `peak_down_bytes_per_second` separately. They may belong to different accounts and times. Keep period `total` separate.
 - Each column starts at decimal MB or MB/s and scales independently when its largest rounded value reaches 1000. Use whole numbers, `<1` for positive values below the unit and a dash for unavailable peaks. For whole amounts in the same unit, allocate a spare unit to the larger fractional remainder so the displayed upload and download add up to the rounded row total.
 - The single API worker tracks the highest observed interval averages per account ID in `/var/lib/dockervpn/peaks.json` next to the usage ledger. The background sampler and usage requests share a lock and atomically save improvements to this private file. `peaks_since` records the first valid window. `peak_up_bytes_per_second` and `peak_down_bytes_per_second` persist independently of period filters and restarts. Older totals cannot reconstruct earlier peaks. Verify that peaks persist without a query, through idle periods and across different accounts using the same port.

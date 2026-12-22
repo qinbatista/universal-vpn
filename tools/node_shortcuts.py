@@ -1,4 +1,4 @@
-"""Build two signed Apple Shortcuts. The bearer key stays out of both workflows."""
+"""Build signed Apple Shortcuts. The bearer key stays out of the workflows."""
 import argparse
 import os
 from pathlib import Path
@@ -12,6 +12,7 @@ from processes import run
 KEY_PATH = 'Universal VPN/api-key.txt'
 CREATE = '新建 VPN 节点'
 USAGE = 'VPN 节点流量'
+REPORT = 'VPN 流量报表'
 
 
 def text(value='', output=None):
@@ -41,11 +42,13 @@ class Workflow:
     def value(self, response, key):
         return self.action('getvalueforkey', key, WFInput=response, WFDictionaryKey=key, WFGetDictionaryValueType='Value')
 
-    def request(self, path, key, **payload):
+    def request(self, path, key, *, document=False, **payload):
         parameters = dict(WFURL=text(self.api + path), ShowHeaders=True, WFHTTPHeaders=fields({'Authorization': text('Bearer ', key)}))
         if payload:
             parameters.update(WFHTTPMethod='POST', WFHTTPBodyType='JSON', WFJSONValues=fields({k: text(output=v) for k, v in payload.items()}))
         result = self.action('downloadurl', 'VPN ' + path, **parameters)
+        if document:
+            return result
         error = self.value(result, 'error')
         group = str(uuid.uuid4()).upper()
         self.action('conditional', '检查返回值', GroupingIdentifier=group, WFControlFlowMode=0, WFCondition=100, WFInput={'Type': 'Variable', 'Variable': error})
@@ -54,7 +57,7 @@ class Workflow:
         self.action('conditional', '结束检查', GroupingIdentifier=group, WFControlFlowMode=2)
         return result
 
-    def build(self, create):
+    def build(self, create, *, pdf=False):
         if create:
             name = self.action('ask', '节点名称', WFAskActionPrompt='新节点叫什么名字？', WFInputType='Text', WFAllowsMultilineText=False)
         key_file = self.action('documentpicker.open', 'VPN 密钥文件', WFGetFilePath=KEY_PATH, WFShowFilePicker=False, WFFileErrorIfNotFound=True)
@@ -69,11 +72,14 @@ class Workflow:
             image = self.action('detect.images', 'Shadowrocket 二维码', WFInput=data)
             self.action('setclipboard', '复制 Shadowrocket 链接', WFInput=uri, WFLocalOnly=True)
             self.action('previewdocument', '扫码导入', WFInput=image)
+        elif pdf:
+            document = self.request('usage.pdf', key, document=True)
+            self.action('previewdocument', '预览流量报表', WFInput=document)
         else:
             summary = self.value(self.request('usage', key), 'summary')
             self.action('showresult', '节点流量', Text=text(output=summary))
         return {
-            'WFWorkflowName': CREATE if create else USAGE, 'WFWorkflowActions': self.actions,
+            'WFWorkflowName': CREATE if create else REPORT if pdf else USAGE, 'WFWorkflowActions': self.actions,
             'WFWorkflowIcon': {'WFWorkflowIconGlyphNumber': 59770 if create else 59662, 'WFWorkflowIconStartColor': 463140863 if create else 946986751},
             'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900', 'WFWorkflowClientVersion': '9999',
             'WFWorkflowTypes': [], 'WFWorkflowImportQuestions': [], 'WFWorkflowInputContentItemClasses': [],
@@ -81,14 +87,15 @@ class Workflow:
         }
 
 
-def sign(origin, work, output):
+def sign(origin, work, output, *, report_only=False):
     url = urlsplit(origin)
     if url.scheme != 'https' or not url.hostname or url.username is not None or url.path not in ('', '/') or url.query or url.fragment:
         raise ValueError('Supply a bare HTTPS origin')
     if sys.platform != 'darwin':
         raise RuntimeError('Apple Shortcut signing requires macOS')
-    for create in (True, False):
-        workflow = Workflow(origin).build(create)
+    variants = [(False, True)] if report_only else [(True, False), (False, False)]
+    for create, pdf in variants:
+        workflow = Workflow(origin).build(create, pdf=pdf)
         name = workflow['WFWorkflowName'] + '.shortcut'
         source = work / ('unsigned-' + name)
         signed = work / name
@@ -107,5 +114,6 @@ if __name__ == '__main__':
     parser.add_argument('origin')
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--report-only', action='store_true', help='Sign just the in-memory PDF viewer')
     args = parser.parse_args()
-    sign(args.origin, args.work.resolve(strict=True), args.output.resolve(strict=True))
+    sign(args.origin, args.work.resolve(strict=True), args.output.resolve(strict=True), report_only=args.report_only)

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -31,6 +32,7 @@ LIVE = Path('/run/dockervpn/live.json')
 USAGE = Path('/var/lib/dockervpn/usage.json')
 SOCKET = '/run/vpn-api/nodes.sock'
 PEAK_LOCK = threading.Lock()
+REPORT_SLOT = threading.BoundedSemaphore(1)
 CHOICES = {f'{port} · {name}': port for port, name in PORTS.items()}
 DISPLAY_UNITS = {'MB': 10**6, 'GB': 10**9, 'TB': 10**12, 'PB': 10**15}
 
@@ -225,13 +227,12 @@ def text_width(value):
     return width - 88 * value.count('Tr') - 15 * value.count('70')
 
 
-def table_row(name, peak_up, peak_down, upload, download, total, port):
+def table_row(name, upload, download, right):
     # Measure to each absolute column edge so rounding never drifts across the row.
     line, cursor = name, text_width(name)
-    if cursor + text_width(peak_up) > 5300:
+    if cursor + text_width(upload) > 4300:
         line, cursor = name + '\n', 0
-    for value, edge in ((peak_up, 5800), (peak_down, 9200), (upload, 12000),
-                        (download, 14800), (total, 17600), (port, 20800)):
+    for value, edge in ((upload, 4800), (download, 7800), (right, 11800)):
         width = text_width(value)
         whole, remainder = divmod(max(500, edge - cursor - width), ADVANCE[EM])
         thin, remainder = divmod(remainder, ADVANCE[THIN])
@@ -242,22 +243,46 @@ def table_row(name, peak_up, peak_down, upload, download, total, port):
     return line.rstrip()
 
 
-def phone_summary(result):
+def display_table(result):
+    """Share one ordering, unit selection and rounding pass across both viewers."""
     items = [{'name': '总计', 'port': '—', **result['overview']}]
     items.extend(sorted(result['accounts'], key=lambda row: (-row['retained_total'], row['port'])))
     up_rate_unit, up_peaks = traffic_column([item['peak_up_bytes_per_second'] for item in items])
     down_rate_unit, down_peaks = traffic_column([item['peak_down_bytes_per_second'] for item in items])
     units, columns = retained_columns(items)
-    lines = [table_row('姓名', '↑峰值', '↓峰值', '上传', '下载', '合计', '端口'),
-             table_row('', up_rate_unit + '/s', down_rate_unit + '/s', *units, '')]
-    for i, (item, *cells) in enumerate(zip(items, up_peaks, down_peaks, *columns)):
-        lines.append(table_row(item['name'], *cells, str(item['port'])))
+    values = [(item['name'], *cells, str(item['port']))
+              for item, *cells in zip(items, up_peaks, down_peaks, *columns)]
+    return (up_rate_unit + '/s', down_rate_unit + '/s', *units), values
+
+
+def phone_summary(units, values):
+    lines = [table_row('姓名', '↑' + units[2], '↓' + units[3], '合计' + units[4]),
+             table_row('峰值', units[0], units[1], '端口')]
+    for i, (name, peak_up, peak_down, up, down, total, port) in enumerate(values):
+        lines.append(table_row(name, up, down, total))
+        lines.append(table_row('峰值', peak_up, peak_down, port))
         if i == 0:
-            lines.append('─' * 21)
+            lines.append('─' * 12)
     return '\n'.join(lines)
 
 
-def usage(query):
+def pdf_report(sample, units, values):
+    """Send display-only cells through pipes. Each renderer exits with its font cache."""
+    data = json.dumps([sample, units, values], ensure_ascii=False).encode()
+    if not REPORT_SLOT.acquire(timeout=5):
+        raise RuntimeError('report busy')
+    try:
+        output = subprocess.run([sys.executable, '-IB', str(HERE / 'usage_pdf.py')],
+                                input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=12, check=True).stdout
+    finally:
+        REPORT_SLOT.release()
+    if not output.startswith(b'%PDF-') or not output.rstrip().endswith(b'%%EOF'):
+        raise RuntimeError('incomplete report')
+    return output
+
+
+def usage(query, *, pdf=False):
     if len(query) > 256 or query.count('&') > 1:
         raise InvalidRequest('无效的流量查询。')
     filters = parse_qs(query, keep_blank_values=True, max_num_fields=2)
@@ -298,7 +323,10 @@ def usage(query):
                     up_bytes_per_second=up, down_bytes_per_second=down,
                     peak_up_bytes_per_second=peak_up, peak_down_bytes_per_second=peak_down)
     result['overview'] = usage_overview(result['accounts'])
-    result['summary'] = phone_summary(result)
+    units, values = display_table(result)
+    if pdf:
+        return pdf_report(result['sample'], units, values)
+    result['summary'] = phone_summary(units, values)
     return result
 
 
@@ -307,8 +335,8 @@ def dispatch(env):
     if method == 'GET' and path == PREFIX + 'ports' and not query:
         live()
         return 200, {'choices': list(CHOICES), 'ports': [{'port': port, 'mode': mode} for port, mode in PORTS.items()]}
-    if method == 'GET' and path == PREFIX + 'usage':
-        return 200, usage(query)
+    if method == 'GET' and path in (PREFIX + 'usage', PREFIX + 'usage.pdf'):
+        return 200, usage(query, pdf=path.endswith('.pdf'))
     if method == 'POST' and path == PREFIX + 'nodes' and not query:
         if env.get('CONTENT_TYPE', '').split(';')[0].strip().lower() != 'application/json':
             return 415, {'error': '请求需要 JSON 格式。'}
@@ -344,8 +372,13 @@ def application(env, respond):
     except Exception:
         status, body = 503, {'error': 'VPN 状态尚未确认，请稍后重试。重复提交相同名称和端口不会重复开通。'}
     # The installed Shortcuts test whether "error" has a value, including empty text.
-    content = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
-    respond(f'{status} {HTTPStatus(status).phrase}', [('Content-Type', 'application/json; charset=utf-8'),
+    if isinstance(body, bytes):
+        content = body
+        headers = [('Content-Type', 'application/pdf'), ('Content-Disposition', 'inline; filename="VPN.pdf"')]
+    else:
+        content = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
+        headers = [('Content-Type', 'application/json; charset=utf-8')]
+    respond(f'{status} {HTTPStatus(status).phrase}', headers + [
             ('Content-Length', str(len(content))), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff')])
     return [content]
 

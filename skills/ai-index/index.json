@@ -118,11 +118,13 @@
     },
     {
       "id": "nodes",
-      "summary": "Private iPhone node provisioning, PNG and JSON responses, directional usage totals and peak rates",
+      "summary": "Private iPhone node provisioning, QR import, portrait PDF preview, directional usage totals and peak rates",
       "document": "skills/ai-index/nodes.md",
       "sources": [
         "runtime/meter/node_api.py",
         "runtime/meter/requirements-api.txt",
+        "runtime/meter/usage_pdf.py",
+        "runtime/meter/requirements-report.txt",
         "runtime/native/main.cpp",
         "runtime/native/platform.hpp",
         "runtime/native/ledger.hpp",
@@ -167,7 +169,7 @@
           "id": "usage",
           "file": "runtime/meter/node_api.py",
           "symbol": "usage",
-          "anchor": "def usage(query):",
+          "anchor": "def usage(query, *, pdf=False):",
           "summary": "Join period totals, retained traffic, recent rates and observed peaks by immutable account ID."
         },
         {
@@ -192,11 +194,39 @@
           "summary": "Observe native samples between Shortcut requests, ignoring stale or unavailable windows."
         },
         {
+          "id": "display-table",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "display_table",
+          "anchor": "def display_table(result):",
+          "summary": "Keep the overview first and sort accounts by descending retained bytes, then ascending port, before rounding for display."
+        },
+        {
           "id": "phone-summary",
           "file": "runtime/meter/node_api.py",
           "symbol": "phone_summary",
-          "anchor": "def phone_summary(result):",
-          "summary": "Keep the overview first and sort accounts by descending retained bytes, then ascending port, before rounding for display."
+          "anchor": "def phone_summary(units, values):",
+          "summary": "Pair retained amounts with a second line for peaks and port in the existing narrow text dialog."
+        },
+        {
+          "id": "pdf-response",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "pdf_report",
+          "anchor": "def pdf_report(sample, units, values):",
+          "summary": "Feed only display cells and time through pipes to one bounded renderer and validate its binary output."
+        },
+        {
+          "id": "portrait-pdf",
+          "file": "runtime/meter/usage_pdf.py",
+          "symbol": "render",
+          "anchor": "def render(sample, units, values):",
+          "summary": "Create an in-memory portrait PDF with a repeated overview, embedded Chinese glyphs and aligned rows."
+        },
+        {
+          "id": "pdf-pagination",
+          "file": "runtime/meter/usage_pdf.py",
+          "symbol": "pages_for",
+          "anchor": "def pages_for(accounts):",
+          "summary": "Wrap long names and move complete account rows to the next page."
         },
         {
           "id": "usage-overview",
@@ -223,8 +253,8 @@
           "id": "usage-columns",
           "file": "runtime/meter/node_api.py",
           "symbol": "table_row",
-          "anchor": "def table_row(name, peak_up, peak_down, upload, download, total, port):",
-          "summary": "Left-align names and use six fixed right edges for numbers in the proportional Shortcuts font."
+          "anchor": "def table_row(name, upload, download, right):",
+          "summary": "Left-align names and use three numeric edges within twelve ems of the proportional Shortcuts font."
         },
         {
           "id": "sample",
@@ -251,8 +281,8 @@
           "id": "ios",
           "file": "tools/node_shortcuts.py",
           "symbol": "build",
-          "anchor": "def build(self, create):",
-          "summary": "Define the interactive create flow and the separate usage lookup."
+          "anchor": "def build(self, create, *, pdf=False):",
+          "summary": "Define the interactive create flow, compact usage lookup and authenticated PDF download directly into Quick Look."
         }
       ]
     },
