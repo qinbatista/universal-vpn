@@ -145,16 +145,68 @@ class NodeContracts(unittest.TestCase):
         row, = result['accounts']
         self.assertEqual((row['up_bytes_per_second'], row['down_bytes_per_second']), (10, 80))
         self.assertEqual((row['total'], row['retained_total']), (520, 527))
+        self.assertIn('本月 / 累计', result['summary'])
+        self.assertIn('520 B / 527 B', result['summary'])
         self.assertNotIn('password', json.dumps(result))
         self.assertNotIn('uri', row)
         self.assertEqual(self.request('usage?period=2026-02')[1]['total'], 7)
-        self.assertEqual(self.request('usage?period=2026-03-03')[1]['total'], 15)
+        day = self.request('usage?period=2026-03-03')[1]
+        self.assertEqual(day['total'], 15)
+        self.assertIn('2026-03-03 / 累计', day['summary'])
         self.assertEqual(self.request('usage?period=2026-02-02')[0], 400)
         self.assertEqual(self.request('usage?period=2026-03-99')[0], 400)
         save(api.LIVE, {**read(api.LIVE), 'deltas': None, 'interval_seconds': 0})
-        self.assertIsNone(self.request('usage')[1]['accounts'][0]['down_bytes_per_second'])
+        with patch('node_api.time.sleep'):
+            waiting = self.request('usage')[1]
+        self.assertIsNone(waiting['accounts'][0]['down_bytes_per_second'])
+        self.assertEqual(waiting['summary'].count('速率采样中'), 1)
+        self.assertNotIn('空闲', waiting['summary'])
+        self.assertNotIn('/s', waiting['summary'])
         save(api.LIVE, {**read(api.LIVE), 'time': time.time() - 30})
         self.assertEqual(self.request('usage')[0], 503)
+
+    def test_phone_summary_groups_active_and_idle_without_changing_api_order(self):
+        self.state['months'] = {'2026-02': {'7000-default': [0, 3 << 30], '7001-default': [1 << 30, 0]}}
+        save(api.USAGE, self.state)
+        active = {**read(api.LIVE), 'deltas': {'7001-default': [2560, 5120]}}
+        save(api.LIVE, active)
+        report = self.request('usage')[1]
+        page = report['summary']
+        self.assertEqual([item['port'] for item in report['accounts']], list(PORTS))
+        self.assertIn('本月 4.00 GiB', page)
+        self.assertIn('累计 4.00 GiB', page)
+        self.assertIn('09:00:00', page)
+        self.assertIn('↑ 1.00 KiB/s', page)
+        self.assertIn('↓ 2.00 KiB/s', page)
+        self.assertNotIn('America/', page)
+        self.assertNotIn('默认', page)
+        self.assertLess(page.index('传输中'), page.index('7001'))
+        self.assertLess(page.index('7001'), page.index('空闲'))
+        self.assertLess(page.index('空闲'), page.index('7000'))
+        self.assertLess(page.index('7000'), page.index('443'))
+        self.assertEqual(page.count('3.00 GiB'), 1)
+        for count in range(6):
+            speeds = {f'{p}-default': [5120, 7680] for p in list(PORTS)[:count]}
+            save(api.LIVE, {**active, 'deltas': speeds})
+            page = self.request('usage')[1]['summary']
+            self.assertLessEqual(len(page.splitlines()), 14)
+            for port in PORTS:
+                self.assertIn(str(port), page)
+
+    def test_next_sample_recovers_speed_and_preserves_named_accounts(self):
+        with patch('admin.time.sleep', self.activate):
+            node = self.request('nodes', dict(name='旅行', port=7000))[1]['node']
+        snapshot = read(api.LIVE)
+        warming = {**snapshot, 'deltas': None, 'interval_seconds': 0}
+        fresh = {**snapshot, 'deltas': {node['id']: [0, 2560]}}
+        with patch('node_api.live', side_effect=[warming, fresh]), patch('node_api.time.sleep') as pause:
+            report = self.request('usage')[1]
+        pause.assert_called_once()
+        self.assertIn('旅行', report['summary'])
+        self.assertIn('Hysteria2 默认', report['summary'])
+        self.assertEqual(report['summary'].count('7000'), 2)
+        self.assertNotIn('速率采样中', report['summary'])
+        self.assertIn('↓ 1.00 KiB/s', report['summary'])
 
     def test_shortcut_outputs_and_key_separation(self):
         for create in (True, False):

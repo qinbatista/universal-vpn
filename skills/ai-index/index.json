@@ -171,6 +171,13 @@
           "summary": "Join period totals and recent sample deltas by immutable account ID."
         },
         {
+          "id": "phone-summary",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "phone_summary",
+          "anchor": "def phone_summary(result):",
+          "summary": "Format the Shortcuts usage snapshot with totals first, active accounts before idle ones and one shared sampling notice."
+        },
+        {
           "id": "sample",
           "file": "runtime/native/main.cpp",
           "symbol": "sample",

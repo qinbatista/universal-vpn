@@ -29,6 +29,7 @@ LIVE = Path('/run/dockervpn/live.json')
 USAGE = Path('/var/lib/dockervpn/usage.json')
 SOCKET = '/run/vpn-api/nodes.sock'
 CHOICES = {f'{port} · {name}': port for port, name in PORTS.items()}
+SHORT_MODES = {443: 'VLESS', 7000: 'Hysteria2', 7001: 'Hysteria2 混淆', 7002: 'TUIC', 7003: 'Trojan'}
 
 
 class InvalidRequest(ValueError):
@@ -95,12 +96,69 @@ def shadowrocket_export(active):
 
 
 def readable(amount):
-    if amount is None:
-        return '—'
+    if 0 < amount < 1:
+        return '<1 B'
     for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
         if amount < 1024 or unit == 'TiB':
             return f'{amount:.0f} B' if unit == 'B' else f'{amount:.2f} {unit}'
         amount /= 1024
+
+
+def usage_sample():
+    # A first or interrupted interval has no reliable rate. Allow one more meter cycle.
+    for attempt in range(6):
+        if attempt:
+            time.sleep(0.5)
+        active = live()
+        if active['deltas'] is not None and 0 < active['interval_seconds'] < 15:
+            return active, active['deltas']
+    return active, None
+
+
+def speeds(up, down):
+    return f'↑ {readable(up)}/s　↓ {readable(down)}/s'
+
+
+def phone_summary(result):
+    items = result['accounts']
+    period = '本月' if result['period'] == result['sample'][:7] else result['period']
+    retained = sum(item['retained_total'] for item in items)
+    sampled = result['sample'][11:19]
+    lines = [f"{period} {readable(result['total'])}　累计 {readable(retained)}"]
+    if any(item['up_bytes_per_second'] is None for item in items):
+        lines.append(f'{sampled}　速率采样中')
+        groups = [('节点用量', items)]
+    else:
+        up = sum(item['up_bytes_per_second'] for item in items)
+        down = sum(item['down_bytes_per_second'] for item in items)
+        lines.append(f'{sampled}　{speeds(up, down)}')
+        busy, idle = [], []
+        for item in items:
+            target = busy if item['up_bytes_per_second'] or item['down_bytes_per_second'] else idle
+            target.append(item)
+        groups = [('● 传输中', busy), ('○ 空闲', idle)]
+
+    lines.append('')
+    different_totals = retained != result['total']
+    columns = f'　{period} / 累计' if different_totals else ''
+    named_ports = {row['port'] for row in items if row['name'] != '默认'}
+    for title, group in groups:
+        if not group:
+            continue
+        lines.append(f'{title}（{len(group)}）{columns}')
+        for item in sorted(group, key=lambda row: row['total'], reverse=True):
+            port = item['port']
+            label = item['name']
+            if label == '默认':
+                label = SHORT_MODES[port] + (' 默认' if port in named_ports else '')
+            port_text = str(port).ljust(4, '\u2007')
+            amount = readable(item['total'])
+            if different_totals:
+                amount += ' / ' + readable(item['retained_total'])
+            lines.append(f'{port_text}　{label} · {amount}')
+            if item['up_bytes_per_second'] or item['down_bytes_per_second']:
+                lines.append('　' + speeds(item['up_bytes_per_second'], item['down_bytes_per_second']))
+    return '\n'.join(lines)
 
 
 def usage(query):
@@ -110,8 +168,8 @@ def usage(query):
     if set(filters) - {'id', 'period'} or any(len(values) != 1 or not values[0] for values in filters.values()):
         raise InvalidRequest('无效的流量查询。')
     account_id = filters.get('id', [None])[0]
+    active, deltas = usage_sample()
     registry = read(PEOPLE)
-    active = live()
     state = read(USAGE)
     if active['rev'] != registry['rev'] or active['ledger_updated'] != state['updated']:
         raise RuntimeError('changing snapshot')
@@ -134,18 +192,15 @@ def usage(query):
     result = report(users, state, active, month=period, day=day)
     interval = active['interval_seconds']
     result.update(interval_seconds=interval, retained_from=first)
-    lines = [f"流量 · {period} · {state['zone']}", f"采样时间 {active['sample'][11:19]}"]
     for item in result['accounts']:
         uid = item['id']
         totals = [sum(month.get(uid, (0, 0))[i] for month in state['months'].values()) for i in range(2)]
         up = down = None
-        if active['deltas'] is not None and 0 < interval < 15:
-            sent, received = active['deltas'].get(uid, (0, 0))
+        if deltas is not None:
+            sent, received = deltas.get(uid, (0, 0))
             up, down = round(sent / interval, 2), round(received / interval, 2)
         item.update(mode=PORTS[item['port']], retained_up=totals[0], retained_down=totals[1], retained_total=sum(totals), up_bytes_per_second=up, down_bytes_per_second=down)
-        speed = f"↑ {readable(up)}/s   ↓ {readable(down)}/s" if up is not None else '速率暂不可用'
-        lines.append(f"\n{item['name']} · {item['port']} · {item['mode']}\n{speed}\n本期 {readable(item['total'])}   累计 {readable(item['retained_total'])}")
-    result['summary'] = '\n'.join(lines)
+    result['summary'] = phone_summary(result)
     return result
 
 
