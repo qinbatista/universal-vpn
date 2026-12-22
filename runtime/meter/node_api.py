@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import time
 import unicodedata
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
@@ -19,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / 'api_packages')]
 import segno
 from waitress import serve
-from accounts import PORTS, load_private, read, rows, valid_name
+from accounts import PORTS, load_private, read, rows, save, valid_name
 from admin import manage
 from traffic import report
 
@@ -29,8 +30,8 @@ SECRET = Path('/run/secrets/dockervpn.json')
 LIVE = Path('/run/dockervpn/live.json')
 USAGE = Path('/var/lib/dockervpn/usage.json')
 SOCKET = '/run/vpn-api/nodes.sock'
+PEAK_LOCK = threading.Lock()
 CHOICES = {f'{port} · {name}': port for port, name in PORTS.items()}
-SHORT_MODES = {443: 'VLESS', 7000: 'HY2', 7001: 'HY2 混淆', 7002: 'TUIC', 7003: 'Trojan'}
 
 
 class InvalidRequest(ValueError):
@@ -96,14 +97,68 @@ def shadowrocket_export(active):
             'qr_png_base64': base64.b64encode(png.getvalue()).decode('ascii')}
 
 
-def readable(amount):
-    if 0 < amount < 1:
-        return '<1 B'
-    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
-        if amount < 1024 or unit == 'TiB':
-            precision = 0 if unit == 'B' or amount >= 1000 else 1 if amount >= 100 else 2
-            return f'{amount:.{precision}f} {unit}'
-        amount /= 1024
+def traffic_column(amounts):
+    """Round a display column to whole SI units. The ledger and API stay in bytes."""
+    largest = max((n for n in amounts if n is not None), default=0)
+    scale = 1_000_000
+    for unit in ('MB', 'GB', 'TB', 'PB'):
+        if largest < 1000 * scale - scale // 2 or unit == 'PB':
+            break
+        scale *= 1000
+    cells = []
+    for amount in amounts:
+        if amount is None:
+            cells.append('—')
+        elif 0 < amount < scale:
+            cells.append('<1')
+        else:
+            cells.append(str(int((amount + scale // 2) // scale)))
+    return unit, cells
+
+
+def sample_rates(active):
+    interval = active['interval_seconds']
+    if active['deltas'] is None or not 0 < interval < 15:
+        return None
+    return {uid: (round(up / interval, 2), round(down / interval, 2))
+            for uid, (up, down) in active['deltas'].items()}
+
+
+def peak_snapshot(active, rates):
+    """Commit each new maximum once, even if a usage request sees a sample first."""
+    with PEAK_LOCK:
+        path = USAGE.with_name('peaks.json')
+        history = read(path) if path.exists() else {'schema': 1, 'since': None, 'accounts': {}}
+        if history['schema'] != 1:
+            raise ValueError('unknown peak history')
+        if rates is None:
+            return history
+        changed = history['since'] is None
+        if changed:
+            history['since'] = active['sample']
+        for uid, (up, down) in rates.items():
+            previous_up, previous_down = history['accounts'].get(uid, (0, 0))
+            if up > previous_up or down > previous_down:
+                history['accounts'][uid] = [max(previous_up, up), max(previous_down, down)]
+                changed = True
+        if changed:
+            save(path, history)
+        return history
+
+
+def watch_peaks():
+    """Observe the native meter independently of Shortcut requests and VPN core restarts."""
+    previous = None
+    while True:
+        try:
+            active = live()
+            if active['time'] != previous:
+                peak_snapshot(active, sample_rates(active))
+                previous = active['time']
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+            # Retry without replacing an unreadable ledger or recording a fabricated zero.
+            pass
+        time.sleep(0.4)
 
 
 def usage_sample():
@@ -112,13 +167,14 @@ def usage_sample():
         if attempt:
             time.sleep(0.5)
         active = live()
-        if active['deltas'] is not None and 0 < active['interval_seconds'] < 15:
-            return active, active['deltas']
+        rates = sample_rates(active)
+        if rates is not None:
+            return active, rates
     return active, None
 
 
 # Show Result uses proportional text. Approximate advances in thousandths of an em
-# from the 17 pt system font, including the tighter decimal point between digits.
+# from the 17 pt system font.
 ADVANCE = dict(zip('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', (
     604, 438, 578, 602, 618, 593, 611, 544, 613, 611,
     648, 632, 690, 701, 570, 547, 721, 717, 242, 513, 633, 542, 849,
@@ -126,7 +182,7 @@ ADVANCE = dict(zip('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
     526, 589, 534, 589, 546, 336, 584, 563, 222, 221, 518, 228, 845,
     558, 565, 585, 584, 355, 498, 338, 558, 517, 749, 499, 518, 514,
 )))
-ADVANCE.update({' ': 256, '.': 215, '/': 279, '—': 849, '<': 604, '-': 446, '_': 558})
+ADVANCE.update({' ': 256, '.': 271, '/': 279, '—': 849, '<': 604, '-': 446, '_': 558, '(': 356, ')': 356})
 EM, THIN, HAIR = '\u2003', '\u2009', '\u200a'
 ADVANCE.update({EM: 973, THIN: 115, HAIR: 45})
 
@@ -139,12 +195,12 @@ def text_width(value):
     return width - 88 * value.count('Tr') - 15 * value.count('70')
 
 
-def table_row(name, speed, total, port):
+def table_row(name, upload, download, total, port):
     # Measure to each absolute column edge so rounding never drifts across the row.
     line, cursor = name, text_width(name)
-    if cursor + text_width(speed) > 10300:
+    if cursor + text_width(upload) > 6700:
         line, cursor = name + '\n', 0
-    for value, edge in ((speed, 11000), (total, 17000), (port, 21000)):
+    for value, edge in ((upload, 7200), (download, 12300), (total, 16600), (port, 20700)):
         width = text_width(value)
         whole, remainder = divmod(max(500, edge - cursor - width), ADVANCE[EM])
         thin, remainder = divmod(remainder, ADVANCE[THIN])
@@ -152,20 +208,18 @@ def table_row(name, speed, total, port):
         padding = EM * whole + THIN * thin + HAIR * hair
         line += padding + value
         cursor += text_width(padding) + width
-    return line
+    return line.rstrip()
 
 
 def phone_summary(result):
-    items = result['accounts']
-    named_ports = {row['port'] for row in items if row['name'] != '默认'}
-    lines = [table_row('名称', '速度', '总流量', 'Port'), '─' * 21]
-    for item in sorted(items, key=lambda row: row['port']):
-        port, name = item['port'], item['name']
-        if name == '默认' and port not in named_ports:
-            name = SHORT_MODES[port]
-        up, down = item['up_bytes_per_second'], item['down_bytes_per_second']
-        speed = '—' if up is None or down is None else readable(up + down) + '/s'
-        lines.append(table_row(name, speed, readable(item['retained_total']), str(port)))
+    items = sorted(result['accounts'], key=lambda row: row['port'])
+    up_unit, uploads = traffic_column([item['peak_up_bytes_per_second'] for item in items])
+    down_unit, downloads = traffic_column([item['peak_down_bytes_per_second'] for item in items])
+    total_unit, totals = traffic_column([item['retained_total'] for item in items])
+    lines = [table_row('姓名', '上传峰值', '下载峰值', '总流量', '端口'),
+             table_row('', up_unit + '/s', down_unit + '/s', total_unit, ''), '─' * 21]
+    for item, upload, download, total in zip(items, uploads, downloads, totals):
+        lines.append(table_row(item['name'], upload, download, total, str(item['port'])))
     return '\n'.join(lines)
 
 
@@ -176,7 +230,7 @@ def usage(query):
     if set(filters) - {'id', 'period'} or any(len(values) != 1 or not values[0] for values in filters.values()):
         raise InvalidRequest('无效的流量查询。')
     account_id = filters.get('id', [None])[0]
-    active, deltas = usage_sample()
+    active, rates = usage_sample()
     registry = read(PEOPLE)
     state = read(USAGE)
     if active['rev'] != registry['rev'] or active['ledger_updated'] != state['updated']:
@@ -198,16 +252,17 @@ def usage(query):
             or day and (period[:7] != state['current'] or not state['since'][:10] <= day <= active['sample'][:10])):
         raise InvalidRequest('可查询保留月份的月报和本月的日报。')
     result = report(users, state, active, month=period, day=day)
-    interval = active['interval_seconds']
-    result.update(interval_seconds=interval, retained_from=first)
+    peaks = peak_snapshot(active, rates)
+    result.update(interval_seconds=active['interval_seconds'], retained_from=first, peaks_since=peaks['since'])
+    unobserved = (None, None) if peaks['since'] is None else (0, 0)
     for item in result['accounts']:
         uid = item['id']
         totals = [sum(month.get(uid, (0, 0))[i] for month in state['months'].values()) for i in range(2)]
-        up = down = None
-        if deltas is not None:
-            sent, received = deltas.get(uid, (0, 0))
-            up, down = round(sent / interval, 2), round(received / interval, 2)
-        item.update(mode=PORTS[item['port']], retained_up=totals[0], retained_down=totals[1], retained_total=sum(totals), up_bytes_per_second=up, down_bytes_per_second=down)
+        up, down = (None, None) if rates is None else rates.get(uid, (0, 0))
+        peak_up, peak_down = peaks['accounts'].get(uid, unobserved)
+        item.update(mode=PORTS[item['port']], retained_up=totals[0], retained_down=totals[1], retained_total=sum(totals),
+                    up_bytes_per_second=up, down_bytes_per_second=down,
+                    peak_up_bytes_per_second=peak_up, peak_down_bytes_per_second=peak_down)
     result['summary'] = phone_summary(result)
     return result
 
@@ -262,6 +317,7 @@ def application(env, respond):
 
 if __name__ == '__main__':
     os.umask(0o077)
+    threading.Thread(target=watch_peaks, name='peak-sampler', daemon=True).start()
     serve(application, unix_socket=SOCKET, unix_socket_perms='600', threads=4, connection_limit=32,
           max_request_header_size=8192, max_request_body_size=4096, channel_timeout=60,
           cleanup_interval=5, expose_tracebacks=False)

@@ -145,23 +145,21 @@ class NodeContracts(unittest.TestCase):
         row, = result['accounts']
         self.assertEqual((row['up_bytes_per_second'], row['down_bytes_per_second']), (10, 80))
         self.assertEqual((row['total'], row['retained_total']), (520, 527))
-        self.assertEqual(result['summary'].splitlines()[-1].split(), ['HY2', '90', 'B/s', '527', 'B', '7000'])
+        self.assertEqual(result['summary'].splitlines()[-1].split(), ['默认', '<1', '<1', '<1', '7000'])
         self.assertNotIn('password', json.dumps(result))
         self.assertNotIn('uri', row)
         self.assertEqual(self.request('usage?period=2026-02')[1]['total'], 7)
         day = self.request('usage?period=2026-03-03')[1]
         self.assertEqual(day['total'], 15)
-        self.assertIn('527 B', day['summary'])
-        self.assertNotIn('15 B', day['summary'])
+        self.assertEqual(next(r['retained_total'] for r in day['accounts'] if r['port'] == 7000), 527)
         self.assertEqual(self.request('usage?period=2026-02-02')[0], 400)
         self.assertEqual(self.request('usage?period=2026-03-99')[0], 400)
         save(api.LIVE, {**read(api.LIVE), 'deltas': None, 'interval_seconds': 0})
         with patch('node_api.time.sleep'):
             waiting = self.request('usage')[1]
         self.assertIsNone(waiting['accounts'][0]['down_bytes_per_second'])
-        self.assertEqual(waiting['summary'].count('—'), len(PORTS))
-        self.assertNotIn('0 B/s', waiting['summary'])
-        self.assertNotIn('/s', waiting['summary'])
+        self.assertEqual(waiting['accounts'][1]['peak_down_bytes_per_second'], 80)
+        self.assertEqual(waiting['summary'].count('MB/s'), 2)
         save(api.LIVE, {**read(api.LIVE), 'time': time.time() - 30})
         self.assertEqual(self.request('usage')[0], 503)
 
@@ -174,32 +172,94 @@ class NodeContracts(unittest.TestCase):
             save(api.LIVE, {**sample, 'deltas': speeds})
             report = self.request('usage')[1]
             self.assertEqual([item['port'] for item in report['accounts']], list(PORTS))
-            header, rule, *rows = report['summary'].splitlines()
-            self.assertEqual(header.split(), ['名称', '速度', '总流量', 'Port'])
+            header, units, rule, *rows = report['summary'].splitlines()
+            self.assertEqual(header.split(), ['姓名', '上传峰值', '下载峰值', '总流量', '端口'])
+            self.assertEqual(units.split(), ['MB/s', 'MB/s', 'GB'])
             self.assertEqual(set(rule), {'─'})
             self.assertEqual([row.split()[-1] for row in rows], list(map(str, PORTS)))
-            self.assertEqual(rows[1].split()[0], 'HY2')
-            self.assertIn('3.00 GiB', rows[1])
-            self.assertIn('1.00 GiB', rows[2])
-            self.assertEqual(report['summary'].count('3.00 KiB/s'), count)
-            self.assertEqual(sum('0 B/s' in row for row in rows), len(PORTS) - count)
-            self.assertNotIn('默认', report['summary'])
+            self.assertEqual([row.split()[3] for row in rows], ['0', '3', '1', '0', '0'])
+            self.assertEqual([row.split()[1:3] for row in rows], [['<1', '<1']] * count + [['0', '0']] * (5 - count))
+            self.assertTrue(all(len(row.split()) == 5 and row.split()[0] == '默认' for row in rows))
 
     def test_column_edges_stay_fixed_for_mixed_width_values_and_names(self):
-        for name, speed, total, port in [
-            ('名称', '速度', '总流量', 'Port'),
-            ('VLESS', '0 B/s', '0 B', '443'),
-            ('旅行 A', '15.47 MiB/s', '903.8 GiB', '7001'),
-            ('Office', '—', '64.70 GiB', '7000'),
-            ('一个很长的节点名称', '200 KiB/s', '2.00 TiB', '7003'),
+        for name, up, down, total, port in [
+            ('姓名', '上传峰值', '下载峰值', '总流量', '端口'),
+            ('默认', '0', '—', '0', '443'),
+            ('旅行 A', '15', '870', '903', '7001'),
+            ('Office', '—', '—', '65', '7000'),
+            ('一个很长的节点名称', '<1', '12', '2', '7003'),
         ]:
-            row = api.table_row(name, speed, total, port)
+            row = api.table_row(name, up, down, total, port)
+            self.assertTrue(row.endswith(port))
             self.assertTrue(row.startswith(name))
             numbers = row.splitlines()[-1]
             end = 0
-            for cell, edge in ((speed, 11000), (total, 17000), (port, 21000)):
+            for cell, edge in ((up, 7200), (down, 12300), (total, 16600), (port, 20700)):
                 end = numbers.index(cell, end) + len(cell)
                 self.assertAlmostEqual(api.text_width(numbers[:end]), edge, delta=23)
+
+    def test_units_use_whole_numbers_and_distinguish_small_values_from_zero(self):
+        values = [None, 0, 1, 500_000, 999_999, 1_000_000, 10_000_000, 10_499_999, 10_500_000, 12_345_678]
+        self.assertEqual(api.traffic_column(values), ('MB', ['—', '0', '<1', '<1', '<1', '1', '10', '10', '11', '12']))
+        self.assertEqual(api.traffic_column([None, None]), ('MB', ['—', '—']))
+        self.assertEqual(api.traffic_column([999_499_999]), ('MB', ['999']))
+        self.assertEqual(api.traffic_column([999_500_000]), ('GB', ['<1']))
+        self.assertEqual(api.traffic_column([1_000_000, 1_000_000_000]), ('GB', ['<1', '1']))
+        self.assertEqual(api.traffic_column([10_000_000_000]), ('GB', ['10']))
+        self.assertEqual(api.traffic_column([10_500_000_000_000]), ('TB', ['11']))
+
+    def test_shared_ports_preserve_names_and_totals(self):
+        with patch('admin.time.sleep', self.activate):
+            user = self.request('nodes', dict(name='陈小明', port=7001))[1]['node']
+        self.state.update(current='2026-03', months={'2026-02': {user['id']: [20_000_000, 0]},
+                                                   '2026-03': {user['id']: [5_000_000, 250_000]}})
+        save(api.USAGE, self.state)
+        save(api.LIVE, {**read(api.LIVE), 'sample': '2026-03-03T11:22:00-08:00', 'deltas': {user['id']: [1_250_000, 2_500_000]}})
+        result = self.request('usage')[1]
+        names = [row.split() for row in result['summary'].splitlines() if row.endswith('7001')]
+        self.assertEqual(names[0][0], '默认')
+        self.assertEqual(names[1], ['陈小明', '<1', '1', '25', '7001'])
+        self.assertEqual(result['total'], 5_250_000)
+        self.assertEqual(result['accounts'][-1]['retained_total'], 25_250_000)
+
+    def test_sampler_retains_independent_peaks_without_usage_requests(self):
+        with patch('admin.time.sleep', self.activate):
+            first, second = [self.request('nodes', dict(name=name, port=7000))[1]['node']['id'] for name in ('张三', '李四')]
+        frame = read(api.LIVE)
+        windows = [
+            {**frame, 'time': 1, 'interval_seconds': 2, 'deltas': {first: [20_000_000, 0], second: [0, 60_000_000]}},
+            {**frame, 'time': 2, 'interval_seconds': 4, 'deltas': {first: [4, 80_000_000], second: [8_000_000, 4]}},
+            {**frame, 'time': 3, 'interval_seconds': 0, 'deltas': {first: [10**12, 10**12]}},
+        ]
+        with patch('node_api.live', side_effect=windows), patch('node_api.time.sleep'):
+            with self.assertRaises(StopIteration):
+                api.watch_peaks()
+        path = api.USAGE.with_name('peaks.json')
+        stored = read(path)
+        self.assertEqual(stored['accounts'][first], [10_000_000, 20_000_000])
+        self.assertEqual(stored['accounts'][second], [2_000_000, 30_000_000])
+        self.assertNotIn('张三', path.read_text())
+        with patch('node_api.save') as writer:
+            result = self.request('usage')[1]
+            writer.assert_not_called()
+        self.assertEqual(result['peaks_since'], frame['sample'])
+        self.assertEqual(result['accounts'][-1]['down_bytes_per_second'], 0)
+        self.assertEqual(result['accounts'][-1]['peak_down_bytes_per_second'], 30_000_000)
+        named = [row.split() for row in result['summary'].splitlines() if row.startswith(('张三', '李四'))]
+        self.assertEqual(named, [['张三', '10', '20', '0', '7000'], ['李四', '2', '30', '0', '7000']])
+
+    def test_unobserved_peaks_stay_unknown_and_corrupt_history_is_preserved(self):
+        save(api.LIVE, {**read(api.LIVE), 'deltas': None, 'interval_seconds': 0})
+        with patch('node_api.time.sleep'):
+            result = self.request('usage')[1]
+        self.assertIsNone(result['peaks_since'])
+        self.assertEqual(result['summary'].count('—'), 2 * len(PORTS))
+        path = api.USAGE.with_name('peaks.json')
+        self.assertFalse(path.exists())
+        self.activate()
+        save(path, {'schema': 99})
+        self.assertEqual(self.request('usage')[0], 503)
+        self.assertEqual(read(path), {'schema': 99})
 
     def test_next_sample_recovers_speed_and_preserves_named_accounts(self):
         with patch('admin.time.sleep', self.activate):
@@ -214,7 +274,7 @@ class NodeContracts(unittest.TestCase):
         self.assertIn('默认', report['summary'])
         self.assertEqual(report['summary'].count('7000'), 2)
         self.assertNotIn('速率采样中', report['summary'])
-        self.assertEqual(report['summary'].splitlines()[4].split(), ['旅行', '1.00', 'KiB/s', '0', 'B', '7000'])
+        self.assertEqual(report['summary'].splitlines()[5].split(), ['旅行', '0', '<1', '0', '7000'])
 
     def test_shortcut_outputs_and_key_separation(self):
         for create in (True, False):
