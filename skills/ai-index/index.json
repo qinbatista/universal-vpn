@@ -118,7 +118,7 @@
     },
     {
       "id": "nodes",
-      "summary": "Private iPhone node provisioning, PNG and JSON responses, usage totals and per-account peak rates",
+      "summary": "Private iPhone node provisioning, PNG and JSON responses, directional usage totals and peak rates",
       "document": "skills/ai-index/nodes.md",
       "sources": [
         "runtime/meter/node_api.py",
@@ -196,7 +196,21 @@
           "file": "runtime/meter/node_api.py",
           "symbol": "phone_summary",
           "anchor": "def phone_summary(result):",
-          "summary": "Show each name, peak upload, peak download, retained total and port in stable port order."
+          "summary": "Place the overview above account rows in stable port order with separate peak rates and retained upload, download and combined totals."
+        },
+        {
+          "id": "usage-overview",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "usage_overview",
+          "anchor": "def usage_overview(accounts):",
+          "summary": "Sum retained byte counts and take the largest observed per-account peak independently for each direction."
+        },
+        {
+          "id": "retained-columns",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "retained_columns",
+          "anchor": "def retained_columns(items):",
+          "summary": "Balance the two displayed directions against their rounded total when all three use the same unit."
         },
         {
           "id": "traffic-column",
@@ -209,8 +223,8 @@
           "id": "usage-columns",
           "file": "runtime/meter/node_api.py",
           "symbol": "table_row",
-          "anchor": "def table_row(name, upload, download, total, port):",
-          "summary": "Left-align names and use fixed right edges for numeric cells in the proportional Shortcuts font."
+          "anchor": "def table_row(name, peak_up, peak_down, upload, download, total, port):",
+          "summary": "Left-align names and use six fixed right edges for numbers in the proportional Shortcuts font."
         },
         {
           "id": "sample",
