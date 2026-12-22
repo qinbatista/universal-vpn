@@ -61,13 +61,16 @@ def create_node(payload):
     except ValueError as error:
         raise InvalidRequest('名称限 1 至 48 个字符，不能使用“默认”、首尾空格或控制字符。') from error
 
+    # Only a server-owned title may reach the import. The submitted name stays in the registry.
+    titles = PEOPLE.with_name('node-titles.json')
+    title = valid_name(read(titles).get(str(port), PORTS[port])) if titles.exists() else PORTS[port]
     active = manage({'action': 'add', 'name': name, 'port': port}, PEOPLE, SECRET, live, nonblocking=True)
-    return shadowrocket_export(active)
+    return shadowrocket_export(active, title)
 
 
-def shadowrocket_export(active):
-    """Keep the CLI link intact. The iPhone receives one short URI and its connection fields."""
-    port, name = active['port'], active['name']
+def shadowrocket_export(active, title):
+    """Replace the private CLI fragment with the public port title for every import format."""
+    port = active['port']
     parts = urlsplit(active['uri'])
     options = {key: values[0] for key, values in parse_qs(parts.query).items()}
     profile = {'host': parts.hostname, 'port': str(port), 'peer': options['sni'], 'udp': 1}
@@ -89,9 +92,9 @@ def shadowrocket_export(active):
         profile.update(type='TUIC', user=node['uuid'], alpn=options['alpn'], congestion_control=options['congestion_control'], udp_relay_mode=options['udp_relay_mode'])
     else:
         profile.update(type='Trojan')
-    profile['title'] = name
-    uri = parts._replace(fragment=quote(name, safe='')).geturl()
-    node.update(uri=uri, name=name)
+    profile['title'] = title
+    uri = parts._replace(fragment=quote(title, safe='')).geturl()
+    node.update(uri=uri, name=title)
     png = BytesIO()
     segno.make_qr(uri, error='m').save(png, kind='png', scale=8, border=4)
     return {'created': active['created'], 'node': node, 'shadowrocket': profile, 'clipboard_json': json.dumps(node, ensure_ascii=False),
@@ -241,7 +244,7 @@ def table_row(name, peak_up, peak_down, upload, download, total, port):
 
 def phone_summary(result):
     items = [{'name': '总计', 'port': '—', **result['overview']}]
-    items.extend(sorted(result['accounts'], key=lambda row: row['port']))
+    items.extend(sorted(result['accounts'], key=lambda row: (-row['retained_total'], row['port'])))
     up_rate_unit, up_peaks = traffic_column([item['peak_up_bytes_per_second'] for item in items])
     down_rate_unit, down_peaks = traffic_column([item['peak_down_bytes_per_second'] for item in items])
     units, columns = retained_columns(items)

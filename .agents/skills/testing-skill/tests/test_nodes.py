@@ -98,6 +98,8 @@ class NodeContracts(unittest.TestCase):
 
     def test_short_link_and_profile_match_active_credentials(self):
         name = '北 京 & + #1/雪? 98.5Mbpsa'
+        labels = {'7000': 'Hysteria2 42.1Mbps', '7003': 'TLS #1 / 测速'}
+        save(api.PEOPLE.with_name('node-titles.json'), labels)
         with patch('admin.time.sleep', self.activate):
             for port in PORTS:
                 status, result = self.request('nodes', dict(name=name, port=port))
@@ -108,9 +110,13 @@ class NodeContracts(unittest.TestCase):
                 query = parse_qs(uri.query)
                 self.assertEqual((uri.hostname, uri.port), (self.private['domain'], port))
                 self.assertEqual((profile['host'], profile['port']), (uri.hostname, str(port)))
-                self.assertEqual(unquote(uri.fragment), name)
-                self.assertEqual(uri.fragment, quote(name, safe=''))
-                self.assertEqual((list(profile)[-1], profile['title']), ('title', name))
+                title = labels.get(str(port), PORTS[port])
+                self.assertEqual(row['name'], name)
+                self.assertEqual((node['name'], unquote(uri.fragment)), (title, title))
+                self.assertEqual(uri.fragment, quote(title, safe=''))
+                self.assertEqual((list(profile)[-1], profile['title']), ('title', title))
+                self.assertNotIn(name, json.dumps(result, ensure_ascii=False))
+                self.assertNotIn(quote(name, safe=''), node['uri'])
                 self.assertNotIn(row['id'], node['uri'])
                 self.assertNotIn('uuid', profile)
                 self.assertEqual(profile['peer'], query.get('peer', query.get('sni'))[0])
@@ -134,6 +140,30 @@ class NodeContracts(unittest.TestCase):
                     self.assertEqual((profile['user'], profile['alpn'], profile['udp_relay_mode']), (row['uuid'], 'h3', 'native'))
                 else:
                     self.assertEqual((profile['type'], query['allowInsecure']), ('Trojan', ['0']))
+
+    def test_same_port_same_title_preserves_private_identities_and_distinct_credentials(self):
+        with patch('admin.time.sleep', self.activate):
+            for port, title in PORTS.items():
+                accounts = []
+                for name in ('后台甲', '后台乙'):
+                    status, created = self.request('nodes', dict(name=name, port=port))
+                    self.assertEqual(status, 201)
+                    node = created['node']
+                    self.assertEqual((node['name'], created['shadowrocket']['title']), (title, title))
+                    self.assertEqual(unquote(urlsplit(node['uri']).fragment), title)
+                    self.assertNotIn(name, json.dumps(created, ensure_ascii=False))
+                    self.assertEqual(self.request('nodes', dict(name=name, port=port))[1]['node'], node)
+                    report = self.request('usage?id=' + node['id'])[1]
+                    self.assertEqual(report['accounts'][0]['name'], name)
+                    self.assertIn(name, report['summary'])
+                    accounts.append(node)
+                first, second = accounts
+                self.assertNotEqual(first['id'], second['id'])
+                self.assertNotEqual(first['uri'], second['uri'])
+                if port in (443, 7002):
+                    self.assertNotEqual(first['uuid'], second['uuid'])
+                if port != 443:
+                    self.assertNotEqual(first['password'], second['password'])
 
     def test_usage_rates_periods_and_stale_snapshot(self):
         user = '7000-default'
@@ -180,11 +210,28 @@ class NodeContracts(unittest.TestCase):
             peaks = ['<1', '<1'] if count else ['0', '0']
             self.assertEqual(overview.split(), ['总计', *peaks, '1', '3', '4', '—'])
             self.assertEqual(set(rule), {'─'})
-            self.assertEqual([row.split()[-1] for row in rows], list(map(str, PORTS)))
-            self.assertEqual([row.split()[5] for row in rows], ['0', '3', '1', '0', '0'])
-            self.assertEqual([row.split()[3:5] for row in rows[1:3]], [['0', '3'], ['1', '0']])
-            self.assertEqual([row.split()[1:3] for row in rows], [['<1', '<1']] * count + [['0', '0']] * (5 - count))
+            self.assertEqual([row.split()[-1] for row in rows], ['7000', '7001', '443', '7002', '7003'])
+            self.assertEqual([row.split()[5] for row in rows], ['3', '1', '0', '0', '0'])
+            self.assertEqual([row.split()[3:5] for row in rows[:2]], [['0', '3'], ['1', '0']])
+            for row in rows:
+                active = row.split()[-1] + '-default' in speeds
+                self.assertEqual(row.split()[1:3], ['<1', '<1'] if active else ['0', '0'])
             self.assertTrue(all(len(row.split()) == 7 and row.split()[0] == '默认' for row in rows))
+
+    def test_display_ranks_exact_retained_bytes_before_rounding_and_keeps_overview_first(self):
+        self.state.update(current='2026-03', months={
+            '2026-02': {'7002-default': [9_000_000, 0]},
+            '2026-03': {'7000-default': [0, 10_000_000], '7001-default': [8_000_000, 2_000_001],
+                        '7002-default': [1_000_000, 2], '7003-default': [10_000_000, 0]},
+        })
+        save(api.USAGE, self.state)
+        for query in ('usage', 'usage?period=2026-02'):
+            report = self.request(query)[1]
+            self.assertEqual([item['port'] for item in report['accounts']], list(PORTS))
+            _, _, overview, _, *rows = report['summary'].splitlines()
+            self.assertEqual(overview.split()[0], '总计')
+            self.assertEqual([row.split()[-2:] for row in rows], [
+                ['10', '7002'], ['10', '7001'], ['10', '7000'], ['10', '7003'], ['0', '443']])
 
     def test_column_edges_stay_fixed_for_mixed_width_values_and_names(self):
         for name, *cells in [
@@ -223,8 +270,8 @@ class NodeContracts(unittest.TestCase):
         save(api.LIVE, {**read(api.LIVE), 'sample': '2026-03-03T11:22:00-08:00', 'deltas': {user['id']: [1_250_000, 2_500_000]}})
         result = self.request('usage')[1]
         names = [row.split() for row in result['summary'].splitlines() if row.endswith('7001')]
-        self.assertEqual(names[0][0], '默认')
-        self.assertEqual(names[1], ['陈小明', '<1', '1', '25', '<1', '25', '7001'])
+        self.assertEqual(names[0], ['陈小明', '<1', '1', '25', '<1', '25', '7001'])
+        self.assertEqual(names[1][0], '默认')
         self.assertEqual(result['total'], 5_250_000)
         self.assertEqual(result['accounts'][-1]['retained_total'], 25_250_000)
         self.assertEqual(result['overview']['retained_total'], 25_250_000)
