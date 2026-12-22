@@ -366,6 +366,24 @@ class NodeContracts(unittest.TestCase):
         named = [list(row) for row in api.display_table(report)[1] if row[0] == '旅行']
         self.assertEqual(named, [['旅行', '0', '<1', '0', '0', '0', '7000']])
 
+    def test_portrait_scales_and_ranks_each_account_on_a_shared_port(self):
+        with patch('admin.time.sleep', self.activate):
+            user = self.request('nodes', dict(name='小林', port=7000))[1]['node']
+        self.state['months'] = {'2026-02': {'7000-default': [4_000_000_000, 2_000_000_000],
+                                             user['id']: [350_000_000, 50_000_000]}}
+        save(api.USAGE, self.state)
+        result = self.request('usage')[1]
+        units, rows = api.display_table(result, portrait=True)
+        self.assertEqual(units[2:], ('GB', 'GB', 'GB'))
+        self.assertEqual([row[0] for row in rows[:3]], ['总计', '默认', '小林'])
+        self.assertEqual(rows[1][3:7], ('4', '2', '6', '7000'))
+        self.assertEqual(rows[2][3:7], ('350', '50', '400', '7000'))
+        self.assertEqual(rows[2][7][2:], ('MB', 'MB', 'MB'))
+        self.assertEqual([row[8] for row in rows[1:3]], [0.9375, 0.0625])
+        self.assertEqual(len(api.display_table(result)[1][2]), 7)
+        idle = self.request('usage?id=7001-default')[1]
+        self.assertEqual(api.display_table(idle, portrait=True)[1][1][-1], 0)
+
     def test_pdf_authentication_display_only_input_and_failed_renderer_recovery(self):
         with patch('node_api.subprocess.run') as worker:
             self.assertEqual(self.request('usage.pdf', key='0' * 64)[0], 401)

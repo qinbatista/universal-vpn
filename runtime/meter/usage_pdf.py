@@ -1,4 +1,4 @@
-"""Render a portrait report from display cells only. Input and output are pipes."""
+"""Render one private portrait report from display cells in memory."""
 from datetime import datetime
 from io import BytesIO
 import json
@@ -13,16 +13,17 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 WIDTH, HEIGHT = 390, 654
-INK, MUTED, BLUE, TEAL = '#142840', '#536780', '#1757C9', '#007C72'
-PAPER, LIGHT = '#FFFFFF', '#F2F6FC'
-EDGES = (116, 164, 209, 254, 301, 370)
+TOP, BOTTOM = 218, 620
+PAPER, PANEL, STRIPE, RULE = '#0D1624', '#192C45', '#132134', '#2B3D54'
+WHITE, MUTED, UP, DOWN, PORT = '#F5F9FF', '#AABCD2', '#6AE0C2', '#81BAFF', '#BDD6FF'
+EDGES = (149, 226, 303, 373)
 
 
 def wrap_name(name):
-    """Allow long names to grow vertically without displacing the value columns."""
+    """Keep long identifiers readable without displacing the numeric columns."""
     glyphs = pdfmetrics.getFont('CJK').face.charToGlyph
     tokens = [char if ord(char) in glyphs else f'U+{ord(char):04X}' for char in name]
-    wide = pdfmetrics.stringWidth(''.join(tokens), 'CJK', 14) > 112
+    wide = pdfmetrics.stringWidth(''.join(tokens), 'CJK', 14) > 116
     limit = 350 if wide else 59
     lines = ['']
     for token in tokens:
@@ -33,12 +34,13 @@ def wrap_name(name):
 
 
 def pages_for(accounts):
+    """Keep rows intact, fitting up to ten short names per portrait page."""
     pages = [[]]
     used = 0
     for name, *values in accounts:
         lines, wide = wrap_name(name)
-        height = max(51, 17 * len(lines) + (39 if wide else 12))
-        if used and used + height > 366:
+        height = 40 + 17 * len(lines) if wide else max(40, 17 * len(lines) + 6)
+        if used and used + height > BOTTOM - TOP:
             pages.append([])
             used = 0
         pages[-1].append((lines, wide, values, height))
@@ -46,7 +48,7 @@ def pages_for(accounts):
     return pages
 
 
-def label(page, x, y, value, size, color=INK, font='CJK', *, right=False):
+def label(page, x, y, value, size, color=WHITE, font='CJK', *, right=False):
     page.setFont(font, size)
     page.setFillColor(HexColor(color))
     draw = page.drawRightString if right else page.drawString
@@ -59,48 +61,72 @@ def box(page, x, y, width, height, color, radius=0):
 
 
 def draw_overview(page, sample, units, values, count):
-    for i, h in enumerate((8, 15, 23)):
-        box(page, 17 + i * 7, 39 - h, 5, h, (TEAL, '#339CDE', BLUE)[i], 2)
-    label(page, 44, 37, 'VPN', 20, INK, 'Helvetica-Bold')
-    label(page, 90, 36, '节点流量', 19)
-    label(page, 371, 34, sample.strftime('%Y-%m-%d  %H:%M'), 13, MUTED, 'Helvetica', right=True)
-    box(page, 14, 55, 362, 138, '#112C4B', 15)
-    label(page, 31, 97, '总计', 16, '#C9DBF1')
+    for i, height in enumerate((9, 16, 24)):
+        box(page, 18 + i * 7, 39 - height, 5, height, (UP, DOWN, '#5C90FF')[i], 2)
+    label(page, 46, 37, 'VPN', 21, WHITE, 'Helvetica-Bold')
+    label(page, 94, 36, '节点流量', 20)
+    label(page, 372, 35, sample.strftime('%m/%d  %H:%M:%S'), 14, MUTED, 'Helvetica', right=True)
+    box(page, 13, 54, 364, 126, PANEL, 15)
+    label(page, 29, 95, '累计流量', 15, '#CCDBEF')
     total = values[5]
-    label(page, 75, 100, total, 33, PAPER, 'Helvetica-Bold')
-    label(page, 82 + pdfmetrics.stringWidth(total, 'Helvetica-Bold', 33), 99, units[4], 16, PAPER, 'Helvetica')
-    label(page, 357, 95, f'{count} 个账号', 13, '#D8E7F7', right=True)
-    box(page, 31, 114, 328, 0.6, '#43617B')
-    for i, (key, index) in enumerate((('上传', 2), ('下载', 3), ('上传峰值', 0), ('下载峰值', 1))):
-        x = (31, 108, 185, 277)[i]
-        label(page, x, 139, key, 13, '#73E5CB' if i % 2 == 0 else '#97C8FF')
-        value = values[1 + index]
+    label(page, 99, 99, total, 35, WHITE, 'Helvetica-Bold')
+    label(page, 106 + pdfmetrics.stringWidth(total, 'Helvetica-Bold', 35), 98, units[4], 16, MUTED, 'Helvetica')
+    label(page, 359, 94, f'{count} 个账号', 14, '#D8E7F7', right=True)
+    box(page, 29, 112, 331, 0.8, '#3D536F')
+    for x, title, index in ((29, '上传', 2), (107, '下载', 3), (185, '上传峰值', 0), (278, '下载峰值', 1)):
+        label(page, x, 134, title, 13, UP if index % 2 == 0 else DOWN)
+        value = values[index + 1]
         face = 'CJK' if value == '—' else 'Helvetica-Bold'
-        label(page, x, 171, value, 20, PAPER, face)
-        label(page, x + pdfmetrics.stringWidth(value, face, 20) + 4, 170, units[index], 11, '#DAE8F8', 'Helvetica')
+        label(page, x, 162, value, 20, WHITE, face)
+        if value != '—':
+            label(page, x + pdfmetrics.stringWidth(value, face, 20) + 4, 161, units[index], 11, '#D4E2F3', 'Helvetica')
+
+
+def quantity(page, edge, baseline, value, unit, *, bold=False):
+    # MB and GB differ in width. Reserve a fixed suffix slot for aligning digits.
+    label(page, edge - 21, baseline, value, 17, WHITE, 'Helvetica-Bold' if bold else 'Helvetica', right=True)
+    label(page, edge - 18, baseline, unit, 11, MUTED, 'Helvetica')
+
+
+def peak(page, edge, baseline, value, unit, color):
+    if value == '—':
+        label(page, edge, baseline, '峰 —', 12, MUTED, right=True)
+        return
+    suffix = value + ' ' + unit
+    label(page, edge - pdfmetrics.stringWidth(suffix, 'Helvetica', 12) - 4, baseline, '峰', 11, color, right=True)
+    label(page, edge, baseline, suffix, 12, color, 'Helvetica', right=True)
 
 
 def draw_accounts(page, units, entries):
-    label(page, 19, 228, '姓名', 14)
-    label(page, EDGES[-1], 228, '端口', 14, right=True)
-    for edge, title, unit, color in zip(EDGES, ('↑峰值', '↓峰值', '上传', '下载', '合计'),
-                                        units, (TEAL, BLUE, TEAL, BLUE, INK)):
-        label(page, edge, 220, title, 13, color, right=True)
-        label(page, edge, 237, unit, 11, MUTED, 'Helvetica', right=True)
-    y = 248
-    box(page, 15, y - 1, 360, 1, '#D9E4F0')
+    label(page, 18, 206, '姓名', 14, MUTED)
+    for x, title, color in zip(EDGES, ('↑ 上传', '↓ 下载', '合计', '端口'), (UP, DOWN, WHITE, MUTED)):
+        label(page, x, 206, title, 14, color, right=True)
+    y = TOP
+    box(page, 14, y - 1, 362, 1, RULE)
+    extra = min(27, (BOTTOM - TOP - sum(row[3] for row in entries)) / max(1, len(entries)))
     for i, (lines, wide, values, height) in enumerate(entries):
+        height += extra
         if i % 2 == 0:
-            box(page, 12, y, 366, height, LIGHT, 6)
-        baseline = y + height - 12 if wide else y + height / 2 + 5
-        first = y + 19 if wide else baseline - (len(lines) - 1) * 8.5
+            box(page, 10, y, 370, height, STRIPE, 6)
+        # During a rolling update a running API may still send the original shared scale.
+        up_peak, down_peak, up, down, total, port, *details = values
+        scales, share = details or (units, None)
+        center = y + (height + (17 * len(lines) if wide else 0)) / 2
+        first = y + 16 if wide else center + 5 - (len(lines) - 1) * 8.5
         for j, line in enumerate(lines):
             label(page, 18, first + j * 17, line, 14)
-        for j, (edge, value) in enumerate(zip(EDGES, values)):
-            color = BLUE if j == 4 else MUTED if j == 5 or value == '0' else INK
-            font = 'CJK' if value == '—' else 'Helvetica-Bold' if j == 4 else 'Helvetica'
-            label(page, edge, baseline, value, 16 if j == 4 else 15, color, font, right=True)
+        for j, (amount, speed, color) in enumerate(((up, up_peak, UP), (down, down_peak, DOWN))):
+            quantity(page, EDGES[j], center - 3, amount, scales[j + 2])
+            peak(page, EDGES[j], center + 13, speed, scales[j], color)
+        quantity(page, EDGES[2], center - 3, total, scales[4], bold=True)
+        if share is not None:
+            box(page, EDGES[2] - 53, center + 8, 53, 3, RULE, 1.5)
+            if share:
+                width = 53 * share
+                box(page, EDGES[2] - 53, center + 8, width, 3, DOWN, min(1.5, width / 2))
+        label(page, EDGES[3], center + 5, port, 16, PORT, 'Helvetica-Bold', right=True)
         y += height
+    return y
 
 
 def render(sample, units, values):
@@ -112,11 +138,12 @@ def render(sample, units, values):
     pages = pages_for(values[1:])
     at = datetime.fromisoformat(sample)
     for index, entries in enumerate(pages, 1):
+        box(doc, 0, 0, WIDTH, HEIGHT, PAPER)
         draw_overview(doc, at, units, values[0], len(values) - 1)
-        draw_accounts(doc, units, entries)
-        box(doc, 16, 618, 358, 0.6, '#D9E4F0')
-        label(doc, 18, 639, '按合计降序   ·   洛杉矶时间', 11, MUTED)
-        label(doc, 370, 639, f'{index} / {len(pages)}', 12, MUTED, 'Helvetica', right=True)
+        bottom = draw_accounts(doc, units, entries)
+        box(doc, 15, bottom, 360, 0.7, RULE)
+        label(doc, 18, bottom + 22, '按合计降序   ·   洛杉矶时间', 12, MUTED)
+        label(doc, 372, bottom + 22, f'{index} / {len(pages)}', 12, MUTED, 'Helvetica', right=True)
         doc.showPage()
     doc.save()
     return output.getvalue()

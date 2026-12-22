@@ -243,16 +243,29 @@ def table_row(name, upload, download, right):
     return line.rstrip()
 
 
-def display_table(result):
-    """Share one ordering, unit selection and rounding pass across both viewers."""
-    items = [{'name': '总计', 'port': '—', **result['overview']}]
-    items.extend(sorted(result['accounts'], key=lambda row: (-row['retained_total'], row['port'])))
+def display_cells(items):
+    """Round each column for a group that shares a unit label."""
     up_rate_unit, up_peaks = traffic_column([item['peak_up_bytes_per_second'] for item in items])
     down_rate_unit, down_peaks = traffic_column([item['peak_down_bytes_per_second'] for item in items])
     units, columns = retained_columns(items)
     values = [(item['name'], *cells, str(item['port']))
               for item, *cells in zip(items, up_peaks, down_peaks, *columns)]
     return (up_rate_unit + '/s', down_rate_unit + '/s', *units), values
+
+
+def display_table(result, *, portrait=False):
+    """The dialog shares column units. The PDF puts units beside each number."""
+    items = [{'name': '总计', 'port': '—', **result['overview']}]
+    items.extend(sorted(result['accounts'], key=lambda row: (-row['retained_total'], row['port'])))
+    if not portrait:
+        return display_cells(items)
+    units, values = display_cells(items[:1])
+    total = items[0]['retained_total']
+    for item in items[1:]:
+        scales, (row,) = display_cells([item])
+        share = round(item['retained_total'] / total, 5) if total else 0
+        values.append((*row, scales, share))
+    return units, values
 
 
 def phone_summary(units, values):
@@ -323,7 +336,7 @@ def usage(query, *, pdf=False):
                     up_bytes_per_second=up, down_bytes_per_second=down,
                     peak_up_bytes_per_second=peak_up, peak_down_bytes_per_second=peak_down)
     result['overview'] = usage_overview(result['accounts'])
-    units, values = display_table(result)
+    units, values = display_table(result, portrait=pdf)
     if pdf:
         return pdf_report(result['sample'], units, values)
     result['summary'] = phone_summary(units, values)

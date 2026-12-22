@@ -194,11 +194,18 @@
           "summary": "Observe native samples between Shortcut requests, ignoring stale or unavailable windows."
         },
         {
+          "id": "display-cells",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "display_cells",
+          "anchor": "def display_cells(items):",
+          "summary": "Select units and apply whole-number rounding for one account or the complete text table."
+        },
+        {
           "id": "display-table",
           "file": "runtime/meter/node_api.py",
           "symbol": "display_table",
-          "anchor": "def display_table(result):",
-          "summary": "Keep the overview first and sort accounts by descending retained bytes, then ascending port, before rounding for display."
+          "anchor": "def display_table(result, *, portrait=False):",
+          "summary": "Place the overview first. Rank VPN accounts by retained bytes. Use independent display scales and traffic shares for portrait rows."
         },
         {
           "id": "phone-summary",
@@ -226,7 +233,14 @@
           "file": "runtime/meter/usage_pdf.py",
           "symbol": "pages_for",
           "anchor": "def pages_for(accounts):",
-          "summary": "Wrap long names and move complete account rows to the next page."
+          "summary": "Pack up to ten short names on a phone page and keep wrapped names with their values."
+        },
+        {
+          "id": "pdf-accounts",
+          "file": "runtime/meter/usage_pdf.py",
+          "symbol": "draw_accounts",
+          "anchor": "def draw_accounts(page, units, entries):",
+          "summary": "Align name and port, stack each peak under its traffic direction and draw the share of filtered bytes."
         },
         {
           "id": "usage-overview",
@@ -418,6 +432,13 @@
           "symbol": "NodeContracts",
           "anchor": "class NodeContracts(unittest.TestCase):",
           "summary": "Check API authentication, activation, reports and iPhone workflows without deployment secrets."
+        },
+        {
+          "id": "portrait-scales",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts.test_portrait_scales_and_ranks_each_account_on_a_shared_port",
+          "anchor": "def test_portrait_scales_and_ranks_each_account_on_a_shared_port(self):",
+          "summary": "Verify same-port accounts keep their own MB and GB amounts, ordering and shares even with a zero total."
         }
       ]
     }
