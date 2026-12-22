@@ -154,7 +154,14 @@
           "file": "runtime/meter/node_api.py",
           "symbol": "create_node",
           "anchor": "def create_node(payload):",
-          "summary": "Return one verified account as a QR PNG and clipboard JSON."
+          "summary": "Validate the selected name and port, then export the confirmed active account."
+        },
+        {
+          "id": "shadowrocket-export",
+          "file": "runtime/meter/node_api.py",
+          "symbol": "shadowrocket_export",
+          "anchor": "def shadowrocket_export(active):",
+          "summary": "Use the same named URI for the QR and clipboard, and project its connection fields into JSON."
         },
         {
           "id": "usage",

@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(ROOT / 'runtime/meter'), str(ROOT / 'tools')]
@@ -89,6 +89,45 @@ class NodeContracts(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertNotIn('node', missing)
 
+    def test_short_link_and_profile_match_active_credentials(self):
+        name = '北 京 & + #1/雪? 98.5Mbpsa'
+        with patch('admin.time.sleep', self.activate):
+            for port in PORTS:
+                status, result = self.request('nodes', dict(name=name, port=port))
+                self.assertEqual(status, 201)
+                row = read(api.PEOPLE)['accounts'][-1]
+                node, profile = result['node'], result['shadowrocket']
+                uri = urlsplit(node['uri'])
+                query = parse_qs(uri.query)
+                self.assertEqual((uri.hostname, uri.port), (self.private['domain'], port))
+                self.assertEqual((profile['host'], profile['port']), (uri.hostname, str(port)))
+                self.assertEqual(unquote(uri.fragment), name)
+                self.assertEqual(uri.fragment, quote(name, safe=''))
+                self.assertEqual((list(profile)[-1], profile['title']), ('title', name))
+                self.assertNotIn(row['id'], node['uri'])
+                self.assertNotIn('uuid', profile)
+                self.assertEqual(profile['peer'], query.get('peer', query.get('sni'))[0])
+                if port in (443, 7002):
+                    self.assertEqual(uri.username, row['uuid'])
+                if port != 443:
+                    self.assertEqual(unquote(uri.password or uri.username), row['password'])
+                    self.assertEqual(profile['password'], row['password'])
+                if port == 7000:
+                    self.assertEqual(uri.scheme, 'hysteria2')
+                    self.assertEqual((uri.path, uri.query), ('', 'peer=local.example'))
+                    self.assertEqual((profile['type'], profile['obfs'], profile['obfsParam']), ('Hysteria2', 'none', ''))
+                elif port == 7001:
+                    self.assertEqual(query['obfs'], ['salamander'])
+                    self.assertEqual(query['obfs-password'], [self.private['hysteria2_salamander']['obfs_password']])
+                    self.assertEqual(profile['obfsParam'], query['obfs-password'][0])
+                elif port == 443:
+                    self.assertEqual((profile['password'], profile['publicKey'], profile['shortId']), (row['uuid'], query['pbk'][0], query['sid'][0]))
+                    self.assertEqual(profile['flow'], 'xtls-rprx-vision')
+                elif port == 7002:
+                    self.assertEqual((profile['user'], profile['alpn'], profile['udp_relay_mode']), (row['uuid'], 'h3', 'native'))
+                else:
+                    self.assertEqual((profile['type'], query['allowInsecure']), ('Trojan', ['0']))
+
     def test_usage_rates_periods_and_stale_snapshot(self):
         user = '7000-default'
         self.state.update(current='2026-03', months={'2026-02': {user: [3, 4]}, '2026-03': {user: [120, 400]}}, days={'2026-03-03': {user: [5, 10]}})
@@ -114,7 +153,7 @@ class NodeContracts(unittest.TestCase):
         for create in (True, False):
             data = plistlib.dumps(Workflow('https://example.org').build(create))
             actions = plistlib.loads(data)['WFWorkflowActions']
-            known = set()
+            known = {}
             order = []
             for action in actions:
                 kind = action['WFWorkflowActionIdentifier'].split('actions.')[1]
@@ -127,11 +166,14 @@ class NodeContracts(unittest.TestCase):
                     self.assertNotIn('Bearer', str(parameters['WFURL']))
                 if kind == 'setclipboard':
                     self.assertTrue(parameters['WFLocalOnly'])
-                    self.assertEqual(parameters['WFInput']['Value']['OutputName'], 'clipboard_json')
+                    link = known[parameters['WFInput']['Value']['OutputUUID']]
+                    node = known[link['WFInput']['Value']['OutputUUID']]
+                    self.assertEqual((node['WFDictionaryKey'], link['WFDictionaryKey']), ('node', 'uri'))
+                    self.assertNotIn('clipboard_json', str(actions))
                 references = plistlib.dumps(parameters).decode().split('<key>OutputUUID</key>')[1:]
                 for ref in references:
                     self.assertIn(ref.split('<string>')[1].split('</string>')[0], known)
-                known.add(parameters['UUID'])
+                known[parameters['UUID']] = parameters
             self.assertEqual(order.count('downloadurl'), 2 if create else 1)
             if create:
                 self.assertLess(order.index('ask'), order.index('choosefromlist'))

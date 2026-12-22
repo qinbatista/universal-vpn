@@ -86,7 +86,7 @@ The work directory must already exist under the task's ignored Cache. The tool a
 
 ## iPhone nodes and usage
 
-The [node API and Apple Shortcuts](skills/ai-index/nodes.md) require the native metered deployment. Use **新建 VPN 节点** to enter a name, choose a port, copy the private JSON to the local clipboard and show the Shadowrocket QR code. Use **VPN 节点流量** for a fresh snapshot of transfer rates and retained totals. Repeating the same name on the same port retrieves the same credentials. Choose a different name for each independently metered device.
+The [node API and Apple Shortcuts](skills/ai-index/nodes.md) require the native metered deployment. Use **新建 VPN 节点** to enter a name, choose a port and copy a short import link to the local clipboard. The QR code contains that same link, with the chosen name at the end. Use **VPN 节点流量** for a fresh snapshot of transfer rates and retained totals. Repeating the same name on the same port retrieves the same credentials. Choose a different name for each independently metered device.
 
 ## Verification
 

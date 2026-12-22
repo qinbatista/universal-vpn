@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 # The native supervisor uses isolated Python. Only the read-only release is on the path.
 HERE = Path(__file__).resolve().parent
@@ -57,18 +57,40 @@ def create_node(payload):
     except ValueError as error:
         raise InvalidRequest('名称限 1 至 48 个字符，不能使用“默认”、首尾空格或控制字符。') from error
 
-    node = manage({'action': 'add', 'name': name, 'port': port}, PEOPLE, SECRET, live, nonblocking=True)
-    created = node.pop('created')
-    uri = node['uri']
-    parts = urlsplit(uri)
-    node.update(server=parts.hostname, protocol=parts.scheme, mode=PORTS[port], options={key: values[0] for key, values in parse_qs(parts.query).items()})
+    active = manage({'action': 'add', 'name': name, 'port': port}, PEOPLE, SECRET, live, nonblocking=True)
+    return shadowrocket_export(active)
+
+
+def shadowrocket_export(active):
+    """Keep the CLI link intact. The iPhone receives one short URI and its connection fields."""
+    port, name = active['port'], active['name']
+    parts = urlsplit(active['uri'])
+    options = {key: values[0] for key, values in parse_qs(parts.query).items()}
+    profile = {'host': parts.hostname, 'port': str(port), 'peer': options['sni'], 'udp': 1}
+    node = {'id': active['id'], 'port': port, 'server': parts.hostname, 'protocol': parts.scheme, 'mode': PORTS[port], 'options': options}
     if port in (443, 7002):
         node['uuid'] = parts.username
     if port != 443:
         node['password'] = unquote(parts.password if port == 7002 else parts.username)
+        profile['password'] = node['password']
+    if port in (7000, 7001):
+        profile.update(type='Hysteria2', obfs=options.get('obfs', 'none'), obfsParam=options.get('obfs-password', ''))
+        # Shadowrocket exports the TLS name as peer. Preserve all other non-default options.
+        query = {'peer': options['sni']}
+        query.update((key, value) for key, value in options.items() if key != 'sni' and (key, value) != ('insecure', '0'))
+        parts = parts._replace(path='', query=urlencode(query))
+    elif port == 443:
+        profile.update(type='VLESS', password=node['uuid'], tls=1, publicKey=options['pbk'], shortId=options['sid'], flow=options['flow'], fp=options['fp'])
+    elif port == 7002:
+        profile.update(type='TUIC', user=node['uuid'], alpn=options['alpn'], congestion_control=options['congestion_control'], udp_relay_mode=options['udp_relay_mode'])
+    else:
+        profile.update(type='Trojan')
+    profile['title'] = name
+    uri = parts._replace(fragment=quote(name, safe='')).geturl()
+    node.update(uri=uri, name=name)
     png = BytesIO()
     segno.make_qr(uri, error='m').save(png, kind='png', scale=8, border=4)
-    return {'created': created, 'node': node, 'clipboard_json': json.dumps(node, ensure_ascii=False),
+    return {'created': active['created'], 'node': node, 'shadowrocket': profile, 'clipboard_json': json.dumps(node, ensure_ascii=False),
             'qr_png_base64': base64.b64encode(png.getvalue()).decode('ascii')}
 
 

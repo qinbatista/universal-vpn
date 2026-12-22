@@ -63,11 +63,11 @@ class Workflow:
             choices = self.value(self.request('ports', key), 'choices')
             port = self.action('choosefromlist', '端口和协议', WFInput=choices, WFChooseFromListActionPrompt='选择端口和协议', WFChooseFromListActionSelectMultiple=False)
             result = self.request('nodes', key, name=name, port=port)
-            config = self.value(result, 'clipboard_json')
+            uri = self.value(self.value(result, 'node'), 'uri')
             encoded = self.value(result, 'qr_png_base64')
             data = self.action('base64encode', '二维码文件', WFInput=encoded, WFEncodeMode='Decode')
             image = self.action('detect.images', 'Shadowrocket 二维码', WFInput=data)
-            self.action('setclipboard', '复制节点 JSON', WFInput=config, WFLocalOnly=True)
+            self.action('setclipboard', '复制 Shadowrocket 链接', WFInput=uri, WFLocalOnly=True)
             self.action('previewdocument', '扫码导入', WFInput=image)
         else:
             summary = self.value(self.request('usage', key), 'summary')

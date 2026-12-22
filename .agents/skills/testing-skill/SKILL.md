@@ -29,4 +29,4 @@ For deployed metering use the [meter health command](../../../skills/ai-index/me
 
 ## Node API integration
 
-Run the [API checks](../../../skills/ai-index/nodes.md) in a private test deployment with generated credentials. For each of the five choices, issue the same request twice, decode the PNG and compare the URI to the clipboard JSON. Transfer HTTPS and UDP using two independent accounts per port. Verify idle rates, restart persistence, service health, and a rejected mutation without printing any credentials. Never stop a production core to test lifecycle behavior.
+Run the [API checks](../../../skills/ai-index/nodes.md) in a private test deployment with generated credentials. For each choice, repeat the request and check that decoding the PNG yields the exact clipboard URI. Compare its credentials, TLS name, port and final display name with the JSON profile and active account. Exercise HTTPS and UDP with two accounts per port for core changes. Verify idle rates, restart persistence, service health and rejected mutations without printing credentials. Never stop a production core to test lifecycle behavior.
