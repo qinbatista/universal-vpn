@@ -496,6 +496,16 @@ class NodeContracts(unittest.TestCase):
             self.assertEqual(order.count('downloadurl'), 2 if create else 1)
             if create:
                 self.assertLess(order.index('ask'), order.index('choosefromlist'))
-                self.assertEqual(order[-2:], ['setclipboard', 'previewdocument'])
+                self.assertNotIn('previewdocument', order)
+                self.assertEqual(order[-4:], ['base64encode', 'detect.images', 'setclipboard', 'output'])
+                decode, image, _, output = [a['WFWorkflowActionParameters'] for a in actions[-4:]]
+                self.assertEqual(known[decode['WFInput']['Value']['OutputUUID']]['WFDictionaryKey'], 'qr_png_base64')
+                self.assertEqual(decode['WFEncodeMode'], 'Decode')
+                self.assertEqual(image['WFInput']['Value']['OutputUUID'], decode['UUID'])
+                self.assertEqual(output['WFNoOutputSurfaceBehavior'], 'Respond')
+                for field in ('WFOutput', 'WFResponse'):
+                    token = output[field]['Value']
+                    self.assertEqual(token['string'], '\ufffc')
+                    self.assertEqual(token['attachmentsByRange']['{0, 1}']['OutputUUID'], image['UUID'])
             else:
                 self.assertNotIn('setclipboard', order)

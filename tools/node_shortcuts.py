@@ -71,7 +71,9 @@ class Workflow:
             data = self.action('base64encode', '二维码文件', WFInput=encoded, WFEncodeMode='Decode')
             image = self.action('detect.images', 'Shadowrocket 二维码', WFInput=data)
             self.action('setclipboard', '复制 Shadowrocket 链接', WFInput=uri, WFLocalOnly=True)
-            self.action('previewdocument', '扫码导入', WFInput=image)
+            # Return the image to callers and display it on standalone runs without a Quick Look step.
+            qr = text(output=image)
+            self.action('output', '返回二维码', WFOutput=qr, WFNoOutputSurfaceBehavior='Respond', WFResponse=qr)
         elif pdf:
             document = self.request('usage.pdf', key, document=True)
             self.action('previewdocument', '预览流量报表', WFInput=document)

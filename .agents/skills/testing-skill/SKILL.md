@@ -31,6 +31,8 @@ For deployed metering use the [meter health command](../../../skills/ai-index/me
 
 ## Node API integration
 
+For creation, verify that the final two actions copy only the local URI and stop with the QR image. Trace both the returned output and the standalone Respond field to the decoded PNG. Exclude interactive Quick Look from the create path. On a phone, check that sharing or dismissing the result leaves no workflow in progress.
+
 For the optional PDF viewer, set `DVPN_REPORT_PACKAGES` to the directory containing `DroidSansFallback.ttf`. Run the contract suite with ReportLab and pypdf on the test host. Fit 32 single-line accounts on a 390-point page. Keep wrapped names with their figures. Check the exact height at zero, six and 33 accounts, with no unused rows after the last account. Compare the seven columns with the VPN usage API, including independent MB or GB scales and peaks on a shared port.
 
 Verify unauthenticated rejection, inline PDF content, no-store responses and embedded Chinese text. Exercise repeated requests on the target architecture. Confirm no report files or renderer processes remain and the Shortcut sends the download directly to Quick Look. Check the compact text output separately on narrow screens.

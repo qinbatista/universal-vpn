@@ -324,7 +324,7 @@
           "file": "tools/node_shortcuts.py",
           "symbol": "build",
           "anchor": "def build(self, create, *, pdf=False):",
-          "summary": "Define the interactive create flow, compact usage lookup and authenticated PDF download directly into Quick Look."
+          "summary": "Copy the URI locally and finish creation with the QR image as output and standalone response. Reserve Quick Look for authenticated PDF reports."
         }
       ]
     },
@@ -460,6 +460,13 @@
           "symbol": "NodeContracts",
           "anchor": "class NodeContracts(unittest.TestCase):",
           "summary": "Check API authentication, activation, reports and iPhone workflows without deployment secrets."
+        },
+        {
+          "id": "shortcut-outputs",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts.test_shortcut_outputs_and_key_separation",
+          "anchor": "def test_shortcut_outputs_and_key_separation(self):",
+          "summary": "Trace both final result fields to the QR image and confirm the clipboard still receives only the URI."
         },
         {
           "id": "portrait-scales",
