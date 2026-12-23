@@ -468,6 +468,23 @@ class NodeContracts(unittest.TestCase):
         self.assertIn('Authorization', str(download['WFHTTPHeaders']))
         self.assertEqual(preview['WFInput']['Value']['OutputUUID'], download['UUID'])
 
+    def test_retrieve_qr_by_name_and_port(self):
+        actions = Workflow('https://example.org').build(True)['WFWorkflowActions']
+        self.assertEqual(actions[0]['WFWorkflowActionIdentifier'], 'is.workflow.actions.ask')
+        self.assertIn('同名同端口', actions[0]['WFWorkflowActionParameters']['WFAskActionPrompt'])
+        choices = self.request('ports')[1]['choices']
+        selected = [next(choice for choice in choices if choice.startswith(str(port) + ' '))
+                    for port in (7000, 7001, 7000)]
+        with patch('admin.time.sleep', self.activate):
+            first, other, retry = [self.request('nodes', dict(name='新手机', port=choice)) for choice in selected]
+        self.assertEqual((first[0], other[0], retry[0]), (201, 201, 200))
+        self.assertFalse(retry[1]['created'])
+        self.assertEqual(first[1]['node'], retry[1]['node'])
+        self.assertEqual(first[1]['qr_png_base64'], retry[1]['qr_png_base64'])
+        self.assertNotEqual(first[1]['node']['id'], other[1]['node']['id'])
+        self.assertNotEqual(first[1]['node']['password'], other[1]['node']['password'])
+        self.assertEqual(len(read(api.PEOPLE)['accounts']), 2)
+
     def test_shortcut_outputs_and_key_separation(self):
         for create in (True, False):
             data = plistlib.dumps(Workflow('https://example.org').build(create))

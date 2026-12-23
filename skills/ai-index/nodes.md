@@ -22,6 +22,8 @@ Authenticated `GET usage.pdf` returns an inline `application/pdf` document with 
 
 ## iPhone
 
+Ask for the name first and tell the owner that the same name and port retrieve the existing QR code. Changing the port creates a different account even when the name matches. For a missing result, check the registry and the selected port before retrying. Test a direct library launch as well as image output to a caller.
+
 End creation with Copy to Clipboard for the local URI, then Stop and Output for the QR image. Bind both the action output and the standalone Respond field to the decoded image. A separate Quick Look action waits for dismissal after sharing. Keep Quick Look only in the report viewer. When updating an installed shortcut, reopen it and verify its original identifier and both image bindings.
 
 Run `python3 -B tools/node_shortcuts.py https://vpn.example.com --work TASK_CACHE --output PRIVATE_DIRECTORY` on a Mac with two existing directories. Apple receives key-free workflows during signing. Store the exact token with no newline in iCloud Drive under `Shortcuts/Universal VPN/api-key.txt`. Add the signed workflows once on a device with Shortcuts iCloud Sync enabled. On first use, grant access to this file and the expected HTTPS host. Keep the key private. The QR code and clipboard link each grant use of that specific account.

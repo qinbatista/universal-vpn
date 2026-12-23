@@ -59,7 +59,8 @@ class Workflow:
 
     def build(self, create, *, pdf=False):
         if create:
-            name = self.action('ask', '节点名称', WFAskActionPrompt='新节点叫什么名字？', WFInputType='Text', WFAllowsMultilineText=False)
+            name = self.action('ask', '节点名称', WFAskActionPrompt='输入姓名，同名同端口可取回二维码',
+                               WFInputType='Text', WFAllowsMultilineText=False)
         key_file = self.action('documentpicker.open', 'VPN 密钥文件', WFGetFilePath=KEY_PATH, WFShowFilePicker=False, WFFileErrorIfNotFound=True)
         key = self.action('detect.text', '密钥', WFInput=key_file)
         if create:

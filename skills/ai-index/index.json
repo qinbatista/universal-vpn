@@ -324,7 +324,7 @@
           "file": "tools/node_shortcuts.py",
           "symbol": "build",
           "anchor": "def build(self, create, *, pdf=False):",
-          "summary": "Copy the URI locally and finish creation with the QR image as output and standalone response. Reserve Quick Look for authenticated PDF reports."
+          "summary": "Prompt for the name before network access. Reuse the same name and port to retrieve the QR image. Copy the URI locally and return the image to callers and standalone runs."
         }
       ]
     },
@@ -460,6 +460,13 @@
           "symbol": "NodeContracts",
           "anchor": "class NodeContracts(unittest.TestCase):",
           "summary": "Check API authentication, activation, reports and iPhone workflows without deployment secrets."
+        },
+        {
+          "id": "qr-retrieval",
+          "file": ".agents/skills/testing-skill/tests/test_nodes.py",
+          "symbol": "NodeContracts.test_retrieve_qr_by_name_and_port",
+          "anchor": "def test_retrieve_qr_by_name_and_port(self):",
+          "summary": "Verify the first prompt and recover the original QR code after registering a second port for the same name."
         },
         {
           "id": "shortcut-outputs",
