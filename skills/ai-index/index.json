@@ -142,6 +142,7 @@
       "summary": "Private iPhone node provisioning, QR import, portrait PDF preview, directional usage totals and peak rates",
       "document": "skills/ai-index/nodes.md",
       "sources": [
+        "runtime/meter/node_tls.py",
         "runtime/meter/node_api.py",
         "runtime/meter/requirements-api.txt",
         "runtime/meter/usage_pdf.py",

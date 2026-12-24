@@ -399,6 +399,13 @@ def application(env, respond):
 if __name__ == '__main__':
     os.umask(0o077)
     threading.Thread(target=watch_peaks, name='peak-sampler', daemon=True).start()
-    serve(application, unix_socket=SOCKET, unix_socket_perms='600', threads=4, connection_limit=32,
+    options = dict(unix_socket=SOCKET, unix_socket_perms='600', threads=4, connection_limit=32,
           max_request_header_size=8192, max_request_body_size=4096, channel_timeout=60,
           cleanup_interval=5, expose_tracebacks=False)
+
+    host = os.environ.get('VPN_NODE_HTTPS_HOST')
+    if host:
+        from node_tls import serve_https
+        serve_https(host, serve, application, SOCKET, options)
+    else:
+        serve(application, **options)
