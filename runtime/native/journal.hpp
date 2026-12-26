@@ -93,6 +93,8 @@ struct Journal {
                 if(rollover) Statement(db,"DELETE FROM destinations WHERE first_seen<?").write({first});
                 else missing+=sqlite3_column_int64(prior.s,1);
             }
+            // A cursor left on SQLITE_ROW blocks the commit hook's WAL checkpoint.
+            check(sqlite3_reset(prior.s)==SQLITE_OK);
             Statement dest(db,"INSERT INTO destinations VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(minute,account,proto,domain,ip,remote_port) DO UPDATE SET "
                 "first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen),"
