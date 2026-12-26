@@ -420,7 +420,19 @@ class NodeContracts(unittest.TestCase):
                 data = usage_pdf.render('2026-01-01', *api.display_table(result, portrait=True))
             pages = PdfReader(BytesIO(data), strict=True).pages
             self.assertTrue(all(page.mediabox.width == 390 for page in pages))
-            return [(page.mediabox.height, page.extract_text().splitlines()) for page in pages]
+
+            def cells(page):
+                # Text extraction can join adjacent columns on the same line.
+                values = []
+
+                def capture(text, *_):
+                    if text.strip():
+                        values.append(text.strip())
+
+                page.extract_text(visitor_text=capture)
+                return values
+
+            return [(page.mediabox.height, cells(page)) for page in pages]
 
         names = [f'U{i:02}' for i in range(1, 34)]
         empty, = report([])
